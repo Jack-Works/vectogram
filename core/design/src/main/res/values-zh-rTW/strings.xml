@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Arkgram</string>
+
+    <!-- 登入與驗證 -->
+    <string name="auth_welcome_title">Arkgram</string>
+    <string name="auth_welcome_subtitle">擁有經典 Telegram 互動體驗的標準 Matrix 用戶端</string>
+    <string name="auth_homeserver_label">主伺服器（Homeserver）</string>
+    <string name="auth_homeserver_hint">matrix.org</string>
+    <string name="auth_username_label">使用者名稱或 Matrix ID</string>
+    <string name="auth_username_hint">@user:matrix.org</string>
+    <string name="auth_password_label">密碼</string>
+    <string name="auth_password_hint">請輸入密碼</string>
+    <string name="auth_sign_in">登入</string>
+    <string name="auth_signing_in">正在登入…</string>
+    <string name="auth_discovering_server">正在探索主伺服器…</string>
+    <string name="auth_server_verified">已連線伺服器：%1$s</string>
+    <string name="auth_login_failed">登入失敗：%1$s</string>
+    <string name="auth_preset_servers">常用主伺服器</string>
+
+    <!-- 初始同步 -->
+    <string name="sync_title">正在同步帳號</string>
+    <string name="sync_stage_connecting">正在連線主伺服器…</string>
+    <string name="sync_stage_keys">正在載入端對端加密金鑰…</string>
+    <string name="sync_stage_rooms">正在同步對話列表（%1$d）…</string>
+    <string name="sync_stage_timelines">正在準備加密時間軸…</string>
+    <string name="sync_stage_completed">同步完成</string>
+    <string name="sync_skip_background">轉入背景繼續同步</string>
+
+    <!-- 金鑰恢復與交叉驗證 -->
+    <string name="security_title">隱私與端對端加密</string>
+    <string name="security_verified_badge">此裝置已驗證</string>
+    <string name="security_unverified_badge">此裝置未驗證</string>
+    <string name="security_unverified_banner">請進行裝置交叉驗證或恢復金鑰，以解密歷史加密訊息</string>
+    <string name="security_recover_keys">金鑰恢復</string>
+    <string name="security_cross_verify">交叉驗證此裝置</string>
+    <string name="security_create_recovery">建立恢復金鑰</string>
+    <string name="security_reset_recovery">重設恢復金鑰</string>
+    <string name="recovery_title">恢復加密金鑰</string>
+    <string name="recovery_subtitle">請輸入您的 Matrix 安全恢復金鑰（Recovery Key）或密語，以解鎖歷史加密對話。</string>
+    <string name="recovery_key_label">安全恢復金鑰</string>
+    <string name="recovery_key_hint">EsTc …</string>
+    <string name="recovery_submit">解鎖並恢復金鑰</string>
+    <string name="recovery_success">加密金鑰已成功恢復</string>
+    <string name="recovery_generated_title">請妥善保存恢復金鑰</string>
+    <string name="recovery_generated_desc">請將此金鑰存放在安全位置，未來在新裝置登入時可用於恢復端對端加密對話紀錄。</string>
+    <string name="recovery_copy">複製金鑰</string>
+    <string name="recovery_copied">恢復金鑰已複製</string>
+    <string name="verify_title">裝置交叉驗證</string>
+    <string name="verify_waiting_request">正在等待您的另一台裝置接受驗證要求…</string>
+    <string name="verify_incoming_title">收到裝置驗證要求</string>
+    <string name="verify_incoming_desc">來自 %1$s 的驗證要求</string>
+    <string name="verify_accept">接受驗證</string>
+    <string name="verify_start_sas">開始比對 Emoji</string>
+    <string name="verify_compare_hint">請確認以下 7 個 Emoji 圖示與另一台裝置上顯示的完全一致：</string>
+    <string name="verify_they_match">完全一致</string>
+    <string name="verify_do_not_match">不一致</string>
+    <string name="verify_waiting_other">正在等待對方裝置確認…</string>
+    <string name="verify_completed">交叉驗證完成！此裝置已受信任。</string>
+    <string name="verify_cancelled">驗證已取消：%1$s</string>
+    <string name="verify_cancel">取消</string>
+    <string name="verify_done">完成</string>
+
+    <!-- 主對話列表與側邊抽屜 -->
+    <string name="chats_title">Arkgram</string>
+    <string name="chats_connecting">連線中…</string>
+    <string name="chats_updating">更新中…</string>
+    <string name="chats_search_hint">搜尋對話或 Matrix 使用者</string>
+    <string name="chats_empty_title">尚無對話</string>
+    <string name="chats_empty_subtitle">點擊右下角鉛筆按鈕發起對話或搜尋 Matrix 使用者</string>
+    <string name="chats_draft_prefix">草稿：</string>
+    <string name="chats_you_prefix">我：</string>
+    <string name="chats_encrypted_empty">端對端加密對話</string>
+    <string name="chats_pin">釘選</string>
+    <string name="chats_unpin">取消釘選</string>
+    <string name="chats_mute">靜音通知</string>
+    <string name="chats_unmute">取消靜音</string>
+    <string name="chats_leave">離開對話</string>
+
+    <string name="drawer_new_group">新增群組</string>
+    <string name="drawer_contacts">聯絡人與使用者搜尋</string>
+    <string name="drawer_saved_messages">已儲存訊息</string>
+    <string name="drawer_stickers">貼圖包管理</string>
+    <string name="drawer_security">加密與交叉驗證</string>
+    <string name="drawer_settings">設定</string>
+    <string name="drawer_logout">登出</string>
+
+    <!-- 發起對話與搜尋使用者 -->
+    <string name="new_chat_title">發起對話</string>
+    <string name="new_group_title">新增群組</string>
+    <string name="search_users_hint">輸入暱稱或 @使用者:伺服器</string>
+    <string name="search_users_empty">輸入使用者名稱或完整 Matrix ID 搜尋使用者目錄</string>
+    <string name="search_users_no_results">找不到相符的使用者</string>
+    <string name="search_direct_open">傳送訊息給 %1$s</string>
+    <string name="group_name_label">群組名稱</string>
+    <string name="group_topic_label">群組簡介（選填）</string>
+    <string name="group_encrypted_toggle">啟用端對端加密</string>
+    <string name="group_create_action">建立群組</string>
+    <string name="group_selected_members">已選成員（%1$d）</string>
+
+    <!-- 設定 -->
+    <string name="settings_title">設定</string>
+    <string name="settings_appearance">外觀與主題</string>
+    <string name="settings_theme">主題模式</string>
+    <string name="theme_white">白色</string>
+    <string name="theme_dark_gray">深灰色</string>
+    <string name="theme_pure_black">純黑色</string>
+    <string name="settings_language">介面語言</string>
+    <string name="lang_system">跟隨系統</string>
+    <string name="lang_zh_cn">简体中文</string>
+    <string name="lang_zh_tw">繁體中文</string>
+    <string name="lang_en">English</string>
+    <string name="settings_privacy">隱私與媒體</string>
+    <string name="settings_saf_picker">優先使用隱私安全的系統 SAF 選擇器</string>
+    <string name="settings_saf_picker_desc">無需相簿與儲存空間權限即可安全選取圖片、影片與檔案</string>
+    <string name="settings_auto_download">自動載入對話圖片</string>
+    <string name="settings_telegram_stickers">Telegram 貼圖包探索</string>
+    <string name="settings_telegram_bot_token">選填 Telegram Bot Token</string>
+    <string name="settings_telegram_bot_token_desc">留空亦可直接透過 t.me/addstickers 探索貼圖包；填入 Bot Token 後可抓取完整貼圖包高畫質貼圖。</string>
+    <string name="settings_account">帳號資訊</string>
+    <string name="settings_device_id">裝置 ID</string>
+    <string name="settings_homeserver">主伺服器</string>
+
+    <!-- 對話介面 -->
+    <string name="chat_message_hint">訊息</string>
+    <string name="chat_members_count">%1$d 位成員</string>
+    <string name="chat_direct_encrypted">端對端加密</string>
+    <string name="chat_online">在線</string>
+    <string name="chat_reply_to">回覆 %1$s</string>
+    <string name="chat_editing_message">編輯訊息</string>
+    <string name="chat_edited">已編輯</string>
+    <string name="chat_deleted_message">此訊息已收回</string>
+    <string name="chat_unable_to_decrypt">無法解密此訊息，請先驗證裝置或恢復金鑰。</string>
+    <string name="chat_spoiler_tap">點擊顯示隱藏內容</string>
+    <string name="chat_today">今天</string>
+    <string name="chat_yesterday">昨天</string>
+    <string name="chat_load_older">載入更早的訊息</string>
+    <string name="chat_copy_code">複製程式碼</string>
+    <string name="chat_copied">已複製到剪貼簿</string>
+
+    <!-- 訊息操作 -->
+    <string name="action_reply">回覆</string>
+    <string name="action_copy">複製</string>
+    <string name="action_edit">編輯</string>
+    <string name="action_delete">刪除</string>
+    <string name="action_save_sticker">收藏貼圖</string>
+    <string name="action_remove_fav_sticker">取消收藏貼圖</string>
+    <string name="action_view_sticker_pack">檢視所屬貼圖包</string>
+    <string name="action_download">下載</string>
+    <string name="action_save_as">透過系統 SAF 另存新檔…</string>
+    <string name="action_open">開啟</string>
+
+    <!-- 附件與 SAF -->
+    <string name="attach_title">傳送附件</string>
+    <string name="attach_pick_media_saf">圖片/影片（系統 SAF）</string>
+    <string name="attach_take_photo">拍攝相片</string>
+    <string name="attach_record_video">錄製影片</string>
+    <string name="attach_pick_file">檔案（系統 SAF）</string>
+    <string name="attach_privacy_note">採用 Android 系統 SAF 選擇器與系統相機，不要求相簿與儲存權限。</string>
+    <string name="attach_photo_label">圖片</string>
+    <string name="attach_video_label">影片</string>
+    <string name="attach_voice_label">語音訊息</string>
+    <string name="attach_audio_label">音訊</string>
+    <string name="attach_file_label">檔案</string>
+    <string name="attach_sticker_label">貼圖</string>
+
+    <!-- 貼圖與 Emoji -->
+    <string name="picker_tab_emoji">Emoji</string>
+    <string name="picker_tab_stickers">貼圖</string>
+    <string name="stickers_favorites">收藏</string>
+    <string name="stickers_recent">最近</string>
+    <string name="stickers_import_title">探索 Telegram 貼圖包</string>
+    <string name="stickers_import_hint">輸入 t.me/addstickers/… 或貼圖包短名</string>
+    <string name="stickers_import_action">探索</string>
+    <string name="stickers_add_pack">新增貼圖包（%1$d）</string>
+    <string name="stickers_remove_pack">移除貼圖包</string>
+    <string name="stickers_pack_saved">已儲存貼圖包</string>
+    <string name="stickers_discovering">正在存取 Telegram 伺服器探索貼圖包…</string>
+    <string name="stickers_not_found">找不到貼圖包：%1$s</string>
+    <string name="stickers_pack_from_telegram">來自 Telegram：%1$s</string>
+    <string name="stickers_empty">尚未儲存貼圖包，點擊 + 從 Telegram 匯入，或在對話中點擊貼圖自動探索。</string>
+    <string name="stickers_manage_title">貼圖包管理</string>
+
+    <!-- 通用 -->
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">確認</string>
+    <string name="common_ok">確定</string>
+    <string name="common_close">關閉</string>
+    <string name="common_retry">重試</string>
+    <string name="common_save">儲存</string>
+    <string name="common_back">返回</string>
+    <string name="common_more">更多</string>
+    <string name="common_search">搜尋</string>
+</resources>
