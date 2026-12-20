@@ -1,12 +1,11 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
 }
 
 android {
-    namespace = "com.arkgram.core.matrix"
-    compileSdk = 36
+    namespace = "com.vectogram.core.matrix"
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 24
@@ -20,11 +19,6 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
 
 dependencies {
     api(project(":core:model"))

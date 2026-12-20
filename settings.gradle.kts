@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Arkgram"
+rootProject.name = "Vectogram"
 
 include(":app")
 include(":core:model")

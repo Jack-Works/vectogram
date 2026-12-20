@@ -11,19 +11,21 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.arkgram.**$$serializer { *; }
--keepclassmembers class com.arkgram.** {
+-keep,includedescriptorclasses class com.vectogram.**$$serializer { *; }
+-keepclassmembers class com.vectogram.** {
     *** Companion;
 }
--keepclasseswithmembers class com.arkgram.** {
+-keepclasseswithmembers class com.vectogram.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Matrix Rust SDK / JNA / UniFFI
+# Matrix Rust SDK / JNA / UniFFI / rustls-platform-verifier JNI
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
 -keep class uniffi.** { *; }
 -keep class org.matrix.rustcomponents.** { *; }
+-keep,includedescriptorclasses class org.matrix.rustsdk.** { *; }
+-keep,includedescriptorclasses class org.rustls.platformverifier.** { *; }
 -dontwarn com.sun.jna.**
 -dontwarn java.awt.**
 -dontwarn javax.naming.**

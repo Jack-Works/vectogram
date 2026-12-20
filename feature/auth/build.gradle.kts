@@ -1,12 +1,11 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
-    namespace = "com.arkgram.feature.auth"
-    compileSdk = 36
+    namespace = "com.vectogram.feature.auth"
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 24
@@ -23,11 +22,6 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
 
 dependencies {
     implementation(project(":core:model"))

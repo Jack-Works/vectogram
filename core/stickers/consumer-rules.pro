@@ -1,2 +1,2 @@
 # Sticker serialization models
--keepclassmembers class com.arkgram.core.stickers.** { *; }
+-keepclassmembers class com.vectogram.core.stickers.** { *; }

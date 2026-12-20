@@ -1,10 +1,50 @@
+# Gradle & Build outputs
 .gradle/
+.kotlin/
 build/
 */build/
 */*/build/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Android artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+*.pro.map
+mapping.txt
+
+# Local configuration & secrets
 local.properties
-.idea/
-*.iml
-.DS_Store
 *.keystore
 *.jks
+*.p12
+*.pem
+google-services.json
+
+# IDE & Editors
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.fleet/
+.navigation/
+.classpath
+.project
+.settings/
+
+# OS & Temp files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+*.tmp
+*.swp
+*~
+
+# Keep Gradle Wrapper jar tracked
+!gradle/wrapper/gradle-wrapper.jar
