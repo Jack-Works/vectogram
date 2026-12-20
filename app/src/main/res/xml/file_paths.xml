@@ -2,5 +2,7 @@
 <paths>
     <cache-path name="camera_captures" path="captures/" />
     <cache-path name="media_downloads" path="downloads/" />
+    <cache-path name="vectogram_media" path="vectogram_media/" />
     <cache-path name="sticker_cache" path="stickers/" />
+    <cache-path name="vectogram_stickers" path="vectogram_stickers/" />
 </paths>
