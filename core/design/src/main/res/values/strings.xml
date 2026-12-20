@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Arkgram</string>
+    <string name="app_name">Vectogram</string>
 
     <!-- Auth & Login -->
-    <string name="auth_welcome_title">Arkgram</string>
+    <string name="auth_welcome_title">Vectogram</string>
     <string name="auth_welcome_subtitle">Fast, private Matrix messaging with classic Telegram feel</string>
     <string name="auth_homeserver_label">Homeserver</string>
     <string name="auth_homeserver_hint">matrix.org</string>
@@ -62,7 +62,7 @@
     <string name="verify_done">Done</string>
 
     <!-- Main Chats & Drawer -->
-    <string name="chats_title">Arkgram</string>
+    <string name="chats_title">Vectogram</string>
     <string name="chats_connecting">Connecting…</string>
     <string name="chats_updating">Updating…</string>
     <string name="chats_search_hint">Search chats or Matrix users</string>
@@ -102,6 +102,9 @@
     <string name="settings_title">Settings</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
+    <string name="settings_bubble_corner_radius">Message Bubble Corners</string>
+    <string name="settings_bubble_preview_incoming">Looks crisp and compact!</string>
+    <string name="settings_bubble_preview_outgoing">Matches Telegram style</string>
     <string name="theme_white">White</string>
     <string name="theme_dark_gray">Dark Gray</string>
     <string name="theme_pure_black">Pure Black</string>
@@ -116,7 +119,7 @@
     <string name="settings_auto_download">Auto-load images</string>
     <string name="settings_telegram_stickers">Telegram Sticker Discovery</string>
     <string name="settings_telegram_bot_token">Optional Telegram Bot Token</string>
-    <string name="settings_telegram_bot_token_desc">Optional. Without it, Arkgram discovers packs via t.me/addstickers directly; adding a Bot Token enables full-resolution pack fetching.</string>
+    <string name="settings_telegram_bot_token_desc">Optional. Without it, Vectogram discovers packs via t.me/addstickers directly; adding a Bot Token enables full-resolution pack fetching.</string>
     <string name="settings_account">Account</string>
     <string name="settings_device_id">Device ID</string>
     <string name="settings_homeserver">Homeserver</string>
@@ -159,6 +162,7 @@
     <string name="attach_privacy_note">Uses Android system SAF &amp; camera intents — no storage permissions required.</string>
     <string name="attach_photo_label">Photo</string>
     <string name="attach_video_label">Video</string>
+    <string name="attach_video_silent_badge">Silent</string>
     <string name="attach_voice_label">Voice message</string>
     <string name="attach_audio_label">Audio</string>
     <string name="attach_file_label">File</string>
@@ -181,6 +185,30 @@
     <string name="stickers_empty">No sticker packs saved yet. Tap + to import from Telegram or tap any received sticker.</string>
     <string name="stickers_manage_title">Sticker Packs</string>
 
+    <!-- Room & User Profile -->
+    <string name="profile_room_title">Group Info</string>
+    <string name="profile_user_title">User Info</string>
+    <string name="profile_info_section">Info</string>
+    <string name="profile_members_section">Members</string>
+    <string name="profile_members_search_hint">Search members</string>
+    <string name="profile_topic_label">Description</string>
+    <string name="profile_topic_empty">No description</string>
+    <string name="profile_room_alias">Public Address</string>
+    <string name="profile_room_id">Room ID</string>
+    <string name="profile_user_id">Matrix ID</string>
+    <string name="profile_homeserver">Homeserver</string>
+    <string name="profile_encryption_label">Encryption</string>
+    <string name="profile_encryption_enabled">End-to-end encrypted</string>
+    <string name="profile_encryption_disabled">Not encrypted</string>
+    <string name="profile_notifications">Notifications</string>
+    <string name="profile_pinned">Pinned</string>
+    <string name="profile_send_message">Send Message</string>
+    <string name="profile_verify_user">Verify User</string>
+    <string name="profile_role_owner">Owner</string>
+    <string name="profile_role_admin">Admin</string>
+    <string name="profile_leave_group">Leave Group</string>
+    <string name="profile_leave_confirm">Leave this group? You may need an invite to rejoin.</string>
+
     <!-- Common -->
     <string name="common_cancel">Cancel</string>
     <string name="common_confirm">Confirm</string>
@@ -191,4 +219,7 @@
     <string name="common_back">Back</string>
     <string name="common_more">More</string>
     <string name="common_search">Search</string>
+    <string name="settings_bridge_suffix">Render bridged user suffix</string>
+    <string name="settings_bridge_suffix_desc">Strip trailing (Telegram), (Discord), or (Twitter) and show a circular app icon</string>
+    <string name="chat_scroll_to_bottom">Scroll to bottom</string>
 </resources>

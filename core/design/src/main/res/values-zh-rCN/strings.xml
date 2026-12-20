@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Arkgram</string>
+    <string name="app_name">Vectogram</string>
 
     <!-- 登录与认证 -->
-    <string name="auth_welcome_title">Arkgram</string>
+    <string name="auth_welcome_title">Vectogram</string>
     <string name="auth_welcome_subtitle">拥有经典 Telegram 交互体验的标准 Matrix 客户端</string>
     <string name="auth_homeserver_label">主服务器（Homeserver）</string>
     <string name="auth_homeserver_hint">matrix.org</string>
@@ -62,7 +62,7 @@
     <string name="verify_done">完成</string>
 
     <!-- 主会话列表与侧边抽屉 -->
-    <string name="chats_title">Arkgram</string>
+    <string name="chats_title">Vectogram</string>
     <string name="chats_connecting">连接中…</string>
     <string name="chats_updating">更新中…</string>
     <string name="chats_search_hint">搜索会话或 Matrix 用户</string>
@@ -102,6 +102,9 @@
     <string name="settings_title">设置</string>
     <string name="settings_appearance">外观与主题</string>
     <string name="settings_theme">主题模式</string>
+    <string name="settings_bubble_corner_radius">消息气泡圆角</string>
+    <string name="settings_bubble_preview_incoming">气泡圆角可自由调节</string>
+    <string name="settings_bubble_preview_outgoing">实时预览聊天样式</string>
     <string name="theme_white">白色</string>
     <string name="theme_dark_gray">深灰色</string>
     <string name="theme_pure_black">纯黑色</string>
@@ -159,6 +162,7 @@
     <string name="attach_privacy_note">采用 Android 系统 SAF 选择器与系统相机，不申请相册与存储权限。</string>
     <string name="attach_photo_label">图片</string>
     <string name="attach_video_label">视频</string>
+    <string name="attach_video_silent_badge">无声</string>
     <string name="attach_voice_label">语音消息</string>
     <string name="attach_audio_label">音频</string>
     <string name="attach_file_label">文件</string>
@@ -181,6 +185,30 @@
     <string name="stickers_empty">尚未保存贴纸包，点击 + 从 Telegram 导入，或在聊天中点击贴纸自动发现。</string>
     <string name="stickers_manage_title">贴纸包管理</string>
 
+    <!-- 群聊与成员资料页 -->
+    <string name="profile_room_title">群聊资料</string>
+    <string name="profile_user_title">用户资料</string>
+    <string name="profile_info_section">基本信息</string>
+    <string name="profile_members_section">群成员</string>
+    <string name="profile_members_search_hint">搜索群成员</string>
+    <string name="profile_topic_label">群简介</string>
+    <string name="profile_topic_empty">暂无简介</string>
+    <string name="profile_room_alias">公开地址</string>
+    <string name="profile_room_id">房间 ID</string>
+    <string name="profile_user_id">Matrix ID</string>
+    <string name="profile_homeserver">所属主服务器</string>
+    <string name="profile_encryption_label">加密状态</string>
+    <string name="profile_encryption_enabled">已启用端到端加密</string>
+    <string name="profile_encryption_disabled">未加密</string>
+    <string name="profile_notifications">消息通知</string>
+    <string name="profile_pinned">置顶聊天</string>
+    <string name="profile_send_message">发消息</string>
+    <string name="profile_verify_user">交叉验证</string>
+    <string name="profile_role_owner">群主</string>
+    <string name="profile_role_admin">管理员</string>
+    <string name="profile_leave_group">退出群聊</string>
+    <string name="profile_leave_confirm">确定退出该群聊吗？退出后可能需要重新邀请才能加入。</string>
+
     <!-- 通用 -->
     <string name="common_cancel">取消</string>
     <string name="common_confirm">确认</string>
@@ -191,4 +219,7 @@
     <string name="common_back">返回</string>
     <string name="common_more">更多</string>
     <string name="common_search">搜索</string>
+    <string name="settings_bridge_suffix">渲染桥接用户后缀</string>
+    <string name="settings_bridge_suffix_desc">移除用户名末尾的 (Telegram)、(Discord)、(Twitter) 并在右侧显示对应圆形图标</string>
+    <string name="chat_scroll_to_bottom">回到底部</string>
 </resources>

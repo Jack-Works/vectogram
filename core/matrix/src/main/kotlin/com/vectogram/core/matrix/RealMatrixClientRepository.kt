@@ -1,0 +1,2199 @@
+package com.vectogram.core.matrix
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import com.vectogram.core.model.AttachmentType
+import com.vectogram.core.model.AttachmentUploadRequest
+import com.vectogram.core.model.AuthSessionState
+import com.vectogram.core.model.CreateRoomRequest
+import com.vectogram.core.model.DownloadProgress
+import com.vectogram.core.model.InitialSyncStage
+import com.vectogram.core.model.LoginResult
+import com.vectogram.core.model.MatrixClientRepository
+import com.vectogram.core.model.MatrixUserProfile
+import com.vectogram.core.model.PreferencesRepository
+import com.vectogram.core.model.RecoveryState
+import com.vectogram.core.model.RoomDetails
+import com.vectogram.core.model.RoomMemberProfile
+import com.vectogram.core.model.RoomSummary
+import com.vectogram.core.model.SasEmoji
+import com.vectogram.core.model.StickerItem
+import com.vectogram.core.model.StickerPack
+import com.vectogram.core.model.TimelineMessage
+import com.vectogram.core.model.UserSession
+import com.vectogram.core.model.VerificationState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.matrix.rustcomponents.sdk.AttachmentKind
+import org.matrix.rustcomponents.sdk.AudioInfo
+import org.matrix.rustcomponents.sdk.Client
+import org.matrix.rustcomponents.sdk.ClientBuilder
+import org.matrix.rustcomponents.sdk.ComposerDraft
+import org.matrix.rustcomponents.sdk.ComposerDraftType
+import org.matrix.rustcomponents.sdk.CreateRoomParameters
+import org.matrix.rustcomponents.sdk.EditedContent
+import org.matrix.rustcomponents.sdk.EnableRecoveryProgress
+import org.matrix.rustcomponents.sdk.EnableRecoveryProgressListener
+import org.matrix.rustcomponents.sdk.EventOrTransactionId
+import org.matrix.rustcomponents.sdk.FileInfo
+import org.matrix.rustcomponents.sdk.FormattedBody
+import org.matrix.rustcomponents.sdk.ImageInfo
+import org.matrix.rustcomponents.sdk.MediaSource
+import org.matrix.rustcomponents.sdk.MembershipState
+import org.matrix.rustcomponents.sdk.Membership
+import org.matrix.rustcomponents.sdk.MessageFormat
+import org.matrix.rustcomponents.sdk.MessageType
+import org.matrix.rustcomponents.sdk.ProgressWatcher
+import org.matrix.rustcomponents.sdk.ReceiptThread
+import org.matrix.rustcomponents.sdk.ReceiptType
+import org.matrix.rustcomponents.sdk.RecoveryStateListener
+import org.matrix.rustcomponents.sdk.Room
+import org.matrix.rustcomponents.sdk.RoomList
+import org.matrix.rustcomponents.sdk.RoomListDynamicEntriesController
+import org.matrix.rustcomponents.sdk.RoomListEntriesDynamicFilterKind
+import org.matrix.rustcomponents.sdk.RoomListEntriesListener
+import org.matrix.rustcomponents.sdk.RoomListEntriesUpdate
+import org.matrix.rustcomponents.sdk.RoomListLoadingState
+import org.matrix.rustcomponents.sdk.RoomListLoadingStateListener
+import org.matrix.rustcomponents.sdk.RoomListService
+import org.matrix.rustcomponents.sdk.RoomListServiceState
+import org.matrix.rustcomponents.sdk.RoomListServiceStateListener
+import org.matrix.rustcomponents.sdk.RoomMember
+import org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
+import org.matrix.rustcomponents.sdk.RoomNotificationMode
+import org.matrix.rustcomponents.sdk.RoomPreset
+import org.matrix.rustcomponents.sdk.RoomVisibility
+import org.matrix.rustcomponents.sdk.SessionVerificationController
+import org.matrix.rustcomponents.sdk.SessionVerificationControllerDelegate
+import org.matrix.rustcomponents.sdk.SessionVerificationData
+import org.matrix.rustcomponents.sdk.SessionVerificationRequestDetails
+import org.matrix.rustcomponents.sdk.SlidingSyncVersionBuilder
+import org.matrix.rustcomponents.sdk.SyncListenerV2
+import org.matrix.rustcomponents.sdk.SyncResponseV2
+import org.matrix.rustcomponents.sdk.SyncService
+import org.matrix.rustcomponents.sdk.SyncServiceState
+import org.matrix.rustcomponents.sdk.SyncServiceStateObserver
+import org.matrix.rustcomponents.sdk.SyncSettingsV2
+import org.matrix.rustcomponents.sdk.TaskHandle
+import org.matrix.rustcomponents.sdk.TextMessageContent
+import org.matrix.rustcomponents.sdk.Timeline
+import org.matrix.rustcomponents.sdk.TimelineDiff
+import org.matrix.rustcomponents.sdk.TimelineItem
+import org.matrix.rustcomponents.sdk.TimelineListener
+import org.matrix.rustcomponents.sdk.TransmissionProgress
+import org.matrix.rustcomponents.sdk.UploadParameters
+import org.matrix.rustcomponents.sdk.UploadSource
+import org.matrix.rustcomponents.sdk.VerificationStateListener
+import org.matrix.rustcomponents.sdk.VideoInfo
+import org.matrix.rustcomponents.sdk.messageEventContentFromHtml
+import org.matrix.rustcomponents.sdk.messageEventContentNew
+import uniffi.matrix_sdk.BackupDownloadStrategy
+import uniffi.matrix_sdk.RoomMemberRole
+import uniffi.matrix_sdk_crypto.DecryptionSettings
+import uniffi.matrix_sdk_crypto.TrustRequirement
+import uniffi.ruma_events.StateEventType
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.time.Duration
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import org.matrix.rustcomponents.sdk.RecoveryState as SdkRecoveryState
+import org.matrix.rustcomponents.sdk.VerificationState as SdkVerificationState
+
+class RealMatrixClientRepository(
+    context: Context,
+    private val preferencesRepository: PreferencesRepository,
+    private val okHttpClient: OkHttpClient,
+) : MatrixClientRepository {
+
+    private val appContext = context.applicationContext
+    private val sessionStorage = SessionStorage(appContext)
+    private val homeserverDiscovery = HomeserverDiscovery(okHttpClient)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val clientMutex = Mutex()
+    private val roomListMutex = Mutex()
+    private val timelineMapMutex = Mutex()
+
+    private val _authState = MutableStateFlow<AuthSessionState>(AuthSessionState.Loading)
+    override val authState: StateFlow<AuthSessionState> = _authState.asStateFlow()
+
+    private val _verificationState = MutableStateFlow<VerificationState>(VerificationState.Idle)
+    override val verificationState: StateFlow<VerificationState> = _verificationState.asStateFlow()
+
+    private val _rooms = MutableStateFlow<List<RoomSummary>>(emptyList())
+    override val rooms: StateFlow<List<RoomSummary>> = _rooms.asStateFlow()
+
+    @Volatile
+    private var matrixClient: Client? = null
+
+    @Volatile
+    private var syncService: SyncService? = null
+
+    @Volatile
+    private var roomListService: RoomListService? = null
+
+    @Volatile
+    private var allRoomsList: RoomList? = null
+
+    @Volatile
+    private var roomListController: RoomListDynamicEntriesController? = null
+
+    @Volatile
+    private var verificationController: SessionVerificationController? = null
+
+    @Volatile
+    private var currentFlowId: String = ""
+
+    @Volatile
+    private var pendingIncomingVerification: SessionVerificationRequestDetails? = null
+
+    @Volatile
+    private var currentHomeserverUrl: String? = null
+
+    @Volatile
+    private var currentUserId: String? = null
+
+    @Volatile
+    private var currentAccessTokenValue: String? = null
+
+    @Volatile
+    private var savedMessagesRoomId: String? = null
+
+    private val activeTaskHandles = mutableListOf<TaskHandle>()
+    private val liveRoomEntries = mutableListOf<Room>()
+    private val localDrafts = ConcurrentHashMap<String, String>()
+    private val roomTimelines = ConcurrentHashMap<String, RoomTimelineHolder>()
+    private val mediaSourcesByMxc = ConcurrentHashMap<String, MediaSource>()
+    private var refreshRoomsJob: Job? = null
+
+    private val mediaCacheDir: File by lazy {
+        File(appContext.cacheDir, "vectogram_media").apply { mkdirs() }
+    }
+
+    private val uploadTempDir: File by lazy {
+        File(appContext.cacheDir, "vectogram_uploads").apply { mkdirs() }
+    }
+
+    /**
+     * Exposes the active Matrix access token for image loaders (e.g. Coil OkHttp interceptor)
+     * that fetch authenticated Matrix media endpoints.
+     */
+    fun currentAccessToken(): String? = currentAccessTokenValue
+
+    // -------------------------------------------------------------------------
+    // Authentication & Session Lifecycle
+    // -------------------------------------------------------------------------
+
+    override suspend fun restoreSession(): Boolean = withContext(Dispatchers.IO) {
+        val restoredClient = clientMutex.withLock {
+            // Reuse already-active client across Activity recreations (e.g. language switch)
+            val existing = matrixClient
+            if (existing != null && _authState.value is AuthSessionState.Ready) {
+                return@withContext true
+            }
+
+            _authState.value = AuthSessionState.Loading
+            val savedSession = sessionStorage.load()
+            if (savedSession == null) {
+                _authState.value = AuthSessionState.LoggedOut
+                return@withContext false
+            }
+
+            runCatching {
+                sessionStorage.ensureDirectories()
+                val client = buildClient(savedSession.homeserverUrl)
+                client.restoreSession(savedSession)
+                attachClientLocked(client)
+                client
+            }.getOrElse { error ->
+                android.util.Log.e("VectogramRestore", "Failed to restore Matrix session", error)
+                _authState.value = AuthSessionState.LoggedOut
+                return@withContext false
+            }
+        }
+
+        // Fast-path: if cached rooms exist locally, enter chat list immediately and sync in background
+        refreshRoomSummaries()
+        if (_rooms.value.isNotEmpty()) {
+            _authState.value = AuthSessionState.Ready(buildUserSession(restoredClient))
+            scope.launch {
+                runCatching { resumeBackgroundSync(restoredClient) }
+            }
+        } else {
+            startInitialSync()
+        }
+        true
+    }
+
+    private suspend fun resumeBackgroundSync(client: Client) {
+        val hs = currentHomeserverUrl ?: client.homeserver()
+        setupEncryptionAndVerification(client)
+        withTimeoutOrNull(4_000L) {
+            runCatching { client.encryption().waitForE2eeInitializationTasks() }
+        }
+        loadSavedMessagesRoomIdFromAccountData(client)
+        val slidingSyncOk = startSlidingSync(client, hs)
+        if (!slidingSyncOk) {
+            startLegacySyncV2(client, hs)
+        }
+        refreshRoomSummaries()
+        val updatedSession = buildUserSession(client)
+        if (_authState.value is AuthSessionState.Ready) {
+            _authState.value = AuthSessionState.Ready(updatedSession)
+        }
+    }
+
+    override suspend fun discoverHomeserver(input: String): Result<String> {
+        return homeserverDiscovery.discover(input)
+    }
+
+    override suspend fun loginWithPassword(
+        homeserver: String,
+        username: String,
+        password: String,
+    ): LoginResult = withContext(Dispatchers.IO) {
+        val normalizedHs = discoverHomeserver(homeserver).getOrElse {
+            return@withContext LoginResult.Error(it.message ?: "Homeserver discovery failed")
+        }
+
+        val cleanUser = username.trim()
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            return@withContext LoginResult.Error("Username and password are required")
+        }
+
+        clientMutex.withLock {
+            runCatching {
+                disposeCurrentClientLocked(clearStorage = true)
+                sessionStorage.ensureDirectories()
+                val client = buildClient(normalizedHs)
+                client.login(cleanUser, password, "Vectogram Android", null)
+                val session = client.session()
+                sessionStorage.save(session)
+                attachClientLocked(client)
+                val userSession = buildUserSession(client)
+                LoginResult.Success(userSession)
+            }.getOrElse { error ->
+                android.util.Log.e("VectogramLogin", "Login failed for $normalizedHs", error)
+                _authState.value = AuthSessionState.LoggedOut
+                LoginResult.Error(error.message ?: "Login failed")
+            }
+        }
+    }
+
+    override suspend fun logout() = withContext(Dispatchers.IO) {
+        clientMutex.withLock {
+            val client = matrixClient
+            runCatching { client?.logout() }
+            disposeCurrentClientLocked(clearStorage = true)
+            _rooms.value = emptyList()
+            _verificationState.value = VerificationState.Idle
+            _authState.value = AuthSessionState.LoggedOut
+        }
+    }
+
+    override suspend fun startInitialSync() = withContext(Dispatchers.IO) {
+        val client = matrixClient ?: run {
+            _authState.value = AuthSessionState.LoggedOut
+            return@withContext
+        }
+
+        val hs = currentHomeserverUrl ?: client.homeserver()
+        _authState.value = AuthSessionState.SyncingInitial(
+            progress = 0.1f,
+            stage = InitialSyncStage.CONNECTING,
+            syncedRooms = 0,
+            homeserver = hs,
+        )
+
+        // Setup E2EE listeners & verification controller
+        _authState.value = AuthSessionState.SyncingInitial(
+            progress = 0.25f,
+            stage = InitialSyncStage.FETCHING_KEYS,
+            syncedRooms = 0,
+            homeserver = hs,
+        )
+        setupEncryptionAndVerification(client)
+        withTimeoutOrNull(4_000L) {
+            runCatching { client.encryption().waitForE2eeInitializationTasks() }
+        }
+
+        // Load saved messages room ID from account data (best effort)
+        loadSavedMessagesRoomIdFromAccountData(client)
+
+        _authState.value = AuthSessionState.SyncingInitial(
+            progress = 0.45f,
+            stage = InitialSyncStage.SYNCING_ROOMS,
+            syncedRooms = 0,
+            homeserver = hs,
+        )
+
+        // Try Sliding Sync via SyncService + RoomListService, with V2 fallback for older servers
+        val slidingSyncOk = startSlidingSync(client, hs)
+        if (!slidingSyncOk) {
+            startLegacySyncV2(client, hs)
+        }
+
+        _authState.value = AuthSessionState.SyncingInitial(
+            progress = 0.85f,
+            stage = InitialSyncStage.DECRYPTING_TIMELINES,
+            syncedRooms = _rooms.value.size,
+            homeserver = hs,
+        )
+
+        refreshRoomSummaries()
+
+        _authState.value = AuthSessionState.SyncingInitial(
+            progress = 1.0f,
+            stage = InitialSyncStage.COMPLETED,
+            syncedRooms = _rooms.value.size,
+            homeserver = hs,
+        )
+
+        val userSession = buildUserSession(client)
+        _authState.value = AuthSessionState.Ready(userSession)
+    }
+
+    // -------------------------------------------------------------------------
+    // Key Recovery & Cross-Signing Verification
+    // -------------------------------------------------------------------------
+
+    override suspend fun recoverKeys(recoveryKey: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val cleaned = recoveryKey.trim()
+            require(cleaned.isNotEmpty()) { "Recovery key cannot be empty" }
+            client.encryption().recover(cleaned)
+            refreshSecurityStatusInternal(client)
+        }
+    }
+
+    override suspend fun createRecoveryKey(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val key = client.encryption().enableRecovery(
+                waitForBackupsToUpload = true,
+                key = null,
+                progressListener = object : EnableRecoveryProgressListener {
+                    override fun onUpdate(status: EnableRecoveryProgress) = Unit
+                },
+            )
+            refreshSecurityStatusInternal(client)
+            key
+        }
+    }
+
+    override suspend fun resetRecoveryKey(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val newKey = client.encryption().resetRecoveryKey()
+            refreshSecurityStatusInternal(client)
+            newKey
+        }
+    }
+
+    override suspend fun refreshSecurityStatus(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            refreshSecurityStatusInternal(client)
+        }
+    }
+
+    override suspend fun requestSelfVerification(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val controller = ensureVerificationController(client)
+            val ownId = client.userId()
+            val flowId = "self_${System.currentTimeMillis()}"
+            currentFlowId = flowId
+            pendingIncomingVerification = null
+            _verificationState.value = VerificationState.Requested(
+                flowId = flowId,
+                otherUserId = ownId,
+                otherDeviceId = null,
+                isIncoming = false,
+            )
+            controller.requestDeviceVerification()
+        }
+    }
+
+    override suspend fun requestUserVerification(userId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val controller = ensureVerificationController(client)
+            val flowId = "user_${System.currentTimeMillis()}"
+            currentFlowId = flowId
+            pendingIncomingVerification = null
+            _verificationState.value = VerificationState.Requested(
+                flowId = flowId,
+                otherUserId = userId,
+                otherDeviceId = null,
+                isIncoming = false,
+            )
+            controller.requestUserVerification(userId)
+        }
+    }
+
+    override suspend fun acceptVerification(flowId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val controller = ensureVerificationController(client)
+            val incoming = pendingIncomingVerification
+            if (incoming != null) {
+                val targetFlow = flowId.ifBlank { incoming.flowId }
+                runCatching {
+                    controller.acknowledgeVerificationRequest(incoming.senderProfile.userId, targetFlow)
+                }.onFailure {
+                    controller.acceptVerificationRequest()
+                }
+            } else {
+                controller.acceptVerificationRequest()
+            }
+            currentFlowId = flowId.ifBlank { currentFlowId }
+            _verificationState.value = VerificationState.Ready(currentFlowId)
+        }
+    }
+
+    override suspend fun startSasVerification(flowId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val controller = ensureVerificationController(client)
+            if (flowId.isNotBlank()) currentFlowId = flowId
+            controller.startSasVerification()
+        }
+    }
+
+    override suspend fun confirmSasMatch(flowId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val controller = ensureVerificationController(client)
+            val activeFlow = flowId.ifBlank { currentFlowId }
+            if (_verificationState.value !is VerificationState.Completed) {
+                _verificationState.value = VerificationState.WaitingForOther(activeFlow)
+            }
+            controller.approveVerification()
+        }
+    }
+
+    override suspend fun mismatchSas(flowId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val controller = ensureVerificationController(client)
+            controller.declineVerification()
+            _verificationState.value = VerificationState.Cancelled("Emojis did not match")
+        }
+    }
+
+    override suspend fun cancelVerification(flowId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val controller = ensureVerificationController(client)
+            controller.cancelVerification()
+            _verificationState.value = VerificationState.Cancelled("Cancelled by user")
+        }
+    }
+
+    override fun clearVerificationState() {
+        pendingIncomingVerification = null
+        currentFlowId = ""
+        _verificationState.value = VerificationState.Idle
+    }
+
+    // -------------------------------------------------------------------------
+    // User Search & Room Management
+    // -------------------------------------------------------------------------
+
+    override suspend fun searchUsers(
+        query: String,
+        limit: Int,
+    ): Result<List<MatrixUserProfile>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@runCatching emptyList()
+            val results = client.searchUsers(trimmed, limit.coerceAtLeast(1).toULong())
+            val hs = currentHomeserverUrl ?: client.homeserver()
+            val profiles = results.results.map { profile ->
+                MatrixUserProfile(
+                    userId = profile.userId,
+                    displayName = profile.displayName?.takeIf { it.isNotBlank() }
+                        ?: profile.userId.removePrefix("@").substringBefore(':'),
+                    avatarMxcUrl = profile.avatarUrl,
+                    resolvedAvatarUrl = MatrixFormatUtils.resolveMxcUrl(hs, profile.avatarUrl, 96, 96),
+                )
+            }
+            // If user entered a full Matrix ID not returned by directory search, fetch profile directly
+            if (profiles.none { it.userId.equals(trimmed, ignoreCase = true) } &&
+                trimmed.startsWith("@") && trimmed.contains(':')
+            ) {
+                val directProfile = runCatching { client.getProfile(trimmed) }.getOrNull()
+                if (directProfile != null) {
+                    val direct = MatrixUserProfile(
+                        userId = directProfile.userId,
+                        displayName = directProfile.displayName?.takeIf { it.isNotBlank() }
+                            ?: trimmed.removePrefix("@").substringBefore(':'),
+                        avatarMxcUrl = directProfile.avatarUrl,
+                        resolvedAvatarUrl = MatrixFormatUtils.resolveMxcUrl(hs, directProfile.avatarUrl, 96, 96),
+                    )
+                    return@runCatching listOf(direct) + profiles
+                }
+            }
+            profiles
+        }
+    }
+
+    override suspend fun createOrOpenDirectChat(userId: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val trimmed = userId.trim()
+            require(trimmed.isNotEmpty()) { "User ID cannot be empty" }
+
+            // Reuse existing joined DM room if available
+            val existing = runCatching {
+                client.getDmRooms(trimmed).firstOrNull { it.membership() == Membership.JOINED }
+                    ?: client.getDmRoom(trimmed)?.takeIf { it.membership() == Membership.JOINED }
+            }.getOrNull()
+
+            if (existing != null) {
+                return@runCatching existing.id()
+            }
+
+            val roomId = client.createRoom(
+                CreateRoomParameters(
+                    name = null,
+                    topic = null,
+                    isEncrypted = true,
+                    isDirect = true,
+                    visibility = RoomVisibility.Private,
+                    preset = RoomPreset.TRUSTED_PRIVATE_CHAT,
+                    invite = listOf(trimmed),
+                    avatar = null,
+                    powerLevelContentOverride = null,
+                    joinRuleOverride = null,
+                    historyVisibilityOverride = null,
+                    canonicalAlias = null,
+                    isSpace = false,
+                ),
+            )
+            scheduleRoomRefresh()
+            roomId
+        }
+    }
+
+    override suspend fun createGroupRoom(request: CreateRoomRequest): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val visibility = if (request.isPublic) RoomVisibility.Public else RoomVisibility.Private
+            val preset = when {
+                request.isPublic -> RoomPreset.PUBLIC_CHAT
+                request.isDirect -> RoomPreset.TRUSTED_PRIVATE_CHAT
+                else -> RoomPreset.PRIVATE_CHAT
+            }
+            val roomId = client.createRoom(
+                CreateRoomParameters(
+                    name = request.name.takeIf { it.isNotBlank() },
+                    topic = request.topic.takeIf { it.isNotBlank() },
+                    isEncrypted = request.isEncrypted && !request.isPublic,
+                    isDirect = request.isDirect,
+                    visibility = visibility,
+                    preset = preset,
+                    invite = request.inviteUserIds.ifEmpty { null },
+                    avatar = null,
+                    powerLevelContentOverride = null,
+                    joinRuleOverride = null,
+                    historyVisibilityOverride = null,
+                    canonicalAlias = null,
+                    isSpace = false,
+                ),
+            )
+            scheduleRoomRefresh()
+            roomId
+        }
+    }
+
+    override suspend fun openSavedMessagesRoom(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+
+            // 1. Check cached / account-data saved messages room ID
+            val knownId = savedMessagesRoomId ?: loadSavedMessagesRoomIdFromAccountData(client)
+            if (knownId != null) {
+                val room = runCatching { client.getRoom(knownId) }.getOrNull()
+                if (room != null && room.membership() == Membership.JOINED) {
+                    return@runCatching knownId
+                }
+            }
+
+            // 2. Scan existing rooms for a 1-member room titled "Saved Messages" or "收藏夹"
+            val matched = client.rooms().firstOrNull { room ->
+                room.membership() == Membership.JOINED &&
+                    room.joinedMembersCount().toInt() == 1 &&
+                    (room.rawName().equals("Saved Messages", ignoreCase = true) ||
+                        room.rawName() == "收藏夹")
+            }
+            if (matched != null) {
+                val id = matched.id()
+                savedMessagesRoomId = id
+                saveSavedMessagesRoomIdToAccountData(client, id)
+                scheduleRoomRefresh()
+                return@runCatching id
+            }
+
+            // 3. Create a new private encrypted Saved Messages room
+            val roomId = client.createRoom(
+                CreateRoomParameters(
+                    name = "Saved Messages",
+                    topic = "Personal saved messages & notes",
+                    isEncrypted = true,
+                    isDirect = false,
+                    visibility = RoomVisibility.Private,
+                    preset = RoomPreset.TRUSTED_PRIVATE_CHAT,
+                    invite = null,
+                    avatar = null,
+                    powerLevelContentOverride = null,
+                    joinRuleOverride = null,
+                    historyVisibilityOverride = null,
+                    canonicalAlias = null,
+                    isSpace = false,
+                ),
+            )
+            savedMessagesRoomId = roomId
+            saveSavedMessagesRoomIdToAccountData(client, roomId)
+            scheduleRoomRefresh()
+            roomId
+        }
+    }
+
+    override suspend fun toggleRoomPinned(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val room = requireRoom(roomId)
+            val info = room.roomInfo()
+            room.setIsFavourite(!info.isFavourite, null)
+            refreshRoomSummaries()
+        }
+    }
+
+    override suspend fun toggleRoomMuted(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val room = requireRoom(roomId)
+            val info = room.roomInfo()
+            val notifSettings = client.getNotificationSettings()
+            val isEncrypted = room.isEncrypted()
+            val isOneToOne = info.joinedMembersCount.toInt() <= 2 && (info.isDirect || info.isDm)
+            val currentSettings = runCatching {
+                notifSettings.getRoomNotificationSettings(roomId, isEncrypted, isOneToOne)
+            }.getOrNull()
+
+            val currentlyMuted = currentSettings?.mode == RoomNotificationMode.MUTE ||
+                info.cachedUserDefinedNotificationMode == RoomNotificationMode.MUTE
+
+            if (currentlyMuted) {
+                notifSettings.unmuteRoom(roomId, isEncrypted, isOneToOne)
+            } else {
+                notifSettings.setRoomNotificationMode(roomId, RoomNotificationMode.MUTE)
+            }
+            refreshRoomSummaries()
+        }
+    }
+
+    override suspend fun leaveRoom(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val room = requireRoom(roomId)
+            room.leave()
+            closeRoomTimeline(roomId)
+            if (savedMessagesRoomId == roomId) {
+                savedMessagesRoomId = null
+            }
+            refreshRoomSummaries()
+        }
+    }
+
+    override suspend fun getRoomDetails(roomId: String): Result<RoomDetails> = withContext(Dispatchers.IO) {
+        runCatching {
+            val room = requireRoom(roomId)
+            val hs = currentHomeserverUrl ?: runCatching { requireClient().homeserver() }.getOrNull()
+            val roomInfo = room.roomInfo()
+            val summary = _rooms.value.firstOrNull { it.roomId == roomId }
+                ?: TimelineMapper.mapRoomSummary(
+                    roomInfo = roomInfo,
+                    latestEvent = null,
+                    draftText = localDrafts[roomId],
+                    ownUserId = currentUserId.orEmpty(),
+                    homeserverUrl = hs,
+                    isSavedMessages = roomId == savedMessagesRoomId,
+                )
+
+            val membersIter = room.members()
+            val rawMembers = mutableListOf<RoomMember>()
+            try {
+                while (true) {
+                    val chunk = membersIter.nextChunk(250u) ?: break
+                    if (chunk.isEmpty()) break
+                    rawMembers.addAll(chunk)
+                }
+            } finally {
+                runCatching { membersIter.destroy() }
+            }
+
+            roomTimelines[roomId]?.updateMembers(rawMembers)
+
+            val mappedMembers = rawMembers
+                .filter { it.membership is MembershipState.Join }
+                .map { member ->
+                    val role = member.suggestedRoleForPowerLevel
+                    val isOwner = role == RoomMemberRole.CREATOR
+                    val isAdmin = role == RoomMemberRole.ADMINISTRATOR || role == RoomMemberRole.MODERATOR
+                    val powerLevelNumeric = when (role) {
+                        RoomMemberRole.CREATOR -> 1000L
+                        RoomMemberRole.ADMINISTRATOR -> 100L
+                        RoomMemberRole.MODERATOR -> 50L
+                        RoomMemberRole.USER -> 0L
+                    }
+                    RoomMemberProfile(
+                        userId = member.userId,
+                        displayName = member.displayName?.takeIf { it.isNotBlank() }
+                            ?: member.userId.removePrefix("@").substringBefore(':'),
+                        avatarMxcUrl = member.avatarUrl,
+                        resolvedAvatarUrl = MatrixFormatUtils.resolveMxcUrl(hs, member.avatarUrl, 128, 128),
+                        powerLevel = powerLevelNumeric,
+                        isOwner = isOwner,
+                        isAdmin = isAdmin,
+                        membership = "join",
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<RoomMemberProfile> { it.isOwner }
+                        .thenByDescending { it.isAdmin }
+                        .thenBy { it.displayName.lowercase() },
+                )
+
+            val enrichedSummary = summary.copy(
+                topic = roomInfo.topic ?: summary.topic,
+                memberCount = mappedMembers.size.coerceAtLeast(summary.memberCount),
+            )
+            RoomDetails(
+                summary = enrichedSummary,
+                canonicalAlias = roomInfo.canonicalAlias,
+                members = mappedMembers,
+            )
+        }
+    }
+
+    override suspend fun getUserProfile(userId: String): Result<MatrixUserProfile> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            val hs = currentHomeserverUrl ?: runCatching { client.homeserver() }.getOrNull()
+            val remote = runCatching { client.getProfile(userId) }.getOrNull()
+            val displayName = remote?.displayName?.takeIf { it.isNotBlank() }
+                ?: userId.removePrefix("@").substringBefore(':')
+            val avatarMxc = remote?.avatarUrl
+            MatrixUserProfile(
+                userId = userId,
+                displayName = displayName,
+                avatarMxcUrl = avatarMxc,
+                resolvedAvatarUrl = MatrixFormatUtils.resolveMxcUrl(hs, avatarMxc, 256, 256),
+            )
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Chat Timeline & Messaging
+    // -------------------------------------------------------------------------
+
+    override fun observeRoom(roomId: String): Flow<RoomSummary?> {
+        return rooms.map { list -> list.firstOrNull { it.roomId == roomId } }
+    }
+
+    override fun observeTimeline(roomId: String): Flow<List<TimelineMessage>> {
+        val holder = roomTimelines[roomId]
+        if (holder != null) {
+            return holder.messages.asStateFlow()
+        }
+        val stateFlow = MutableStateFlow<List<TimelineMessage>>(emptyList())
+        scope.launch {
+            runCatching {
+                val created = getOrCreateTimelineHolder(roomId)
+                created.messages.collect { messages ->
+                    stateFlow.value = messages
+                }
+            }
+        }
+        return stateFlow.asStateFlow()
+    }
+
+    override suspend fun loadOlderMessages(roomId: String, pageSize: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val holder = getOrCreateTimelineHolder(roomId)
+            val count = pageSize.coerceIn(1, UShort.MAX_VALUE.toInt()).toUShort()
+            val hitTimelineStart = holder.timeline.paginateBackwards(count)
+            scope.launch {
+                runCatching { holder.timeline.fetchMembers() }
+            }
+            !hitTimelineStart
+        }
+    }
+
+    override suspend fun getOwnLastReadEventId(roomId: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val room = requireRoom(roomId)
+            val ownId = currentUserId ?: runCatching { requireClient().userId() }.getOrNull()
+            val holder = roomTimelines[roomId]
+
+            // 1. Check public and private read receipts for our own user
+            val publicReceipt = if (!ownId.isNullOrBlank()) {
+                runCatching {
+                    room.loadUserReceipt(ReceiptType.READ, ReceiptThread.Unthreaded, ownId)
+                }.getOrNull()
+            } else {
+                null
+            }
+            val privateReceipt = if (!ownId.isNullOrBlank()) {
+                runCatching {
+                    room.loadUserReceipt(ReceiptType.READ_PRIVATE, ReceiptThread.Unthreaded, ownId)
+                }.getOrNull()
+            } else {
+                null
+            }
+
+            // Pick the newer receipt if both public and private receipts exist
+            val bestReceiptEventId = when {
+                publicReceipt != null && privateReceipt != null -> {
+                    val pubTs = publicReceipt.receipt.timestamp?.toLong() ?: 0L
+                    val privTs = privateReceipt.receipt.timestamp?.toLong() ?: 0L
+                    if (privTs > pubTs) privateReceipt.eventId else publicReceipt.eventId
+                }
+                publicReceipt != null -> publicReceipt.eventId
+                privateReceipt != null -> privateReceipt.eventId
+                else -> null
+            }
+
+            // 2. Fallback to m.fully_read marker from timeline
+            bestReceiptEventId?.takeIf { it.isNotBlank() }
+                ?: runCatching { holder?.timeline?.fullyReadEventId() }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching { room.timeline().fullyReadEventId() }.getOrNull()?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    override suspend fun markRoomAsRead(roomId: String, eventId: String?) = withContext(Dispatchers.IO) {
+        runCatching {
+            val room = requireRoom(roomId)
+            val holder = roomTimelines[roomId]
+            if (!eventId.isNullOrBlank() && eventId.startsWith("$")) {
+                if (holder != null) {
+                    holder.timeline.sendReadReceipt(ReceiptType.READ, eventId)
+                    runCatching { holder.timeline.sendReadReceipt(ReceiptType.FULLY_READ, eventId) }
+                } else {
+                    room.sendSingleReceipt(ReceiptType.READ, ReceiptThread.Unthreaded, eventId)
+                    runCatching { room.markAsFullyReadUnchecked(eventId) }
+                }
+            } else {
+                if (holder != null) {
+                    holder.timeline.markAsRead(ReceiptType.READ)
+                } else {
+                    room.markAsRead(ReceiptType.READ)
+                }
+            }
+            scheduleRoomRefresh()
+        }
+        Unit
+    }
+
+    override suspend fun saveDraft(roomId: String, text: String) = withContext(Dispatchers.IO) {
+        if (text.isBlank()) {
+            localDrafts.remove(roomId)
+        } else {
+            localDrafts[roomId] = text
+        }
+        runCatching {
+            val room = requireRoom(roomId)
+            if (text.isBlank()) {
+                room.clearComposerDraft(null)
+            } else {
+                room.saveComposerDraft(
+                    ComposerDraft(
+                        plainText = text,
+                        htmlText = null,
+                        draftType = ComposerDraftType.NewMessage,
+                        attachments = emptyList(),
+                    ),
+                    null,
+                )
+            }
+        }
+        // Update RoomSummary draft immediately
+        _rooms.value = _rooms.value.map { summary ->
+            if (summary.roomId == roomId) {
+                summary.copy(draftText = text.takeIf { it.isNotBlank() })
+            } else {
+                summary
+            }
+        }
+    }
+
+    override suspend fun sendTextMessage(
+        roomId: String,
+        plainText: String,
+        formattedHtml: String?,
+        replyToEventId: String?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(plainText.isNotBlank()) { "Message text cannot be blank" }
+            val holder = getOrCreateTimelineHolder(roomId)
+            val content = buildTextMessageContent(plainText, formattedHtml)
+            if (!replyToEventId.isNullOrBlank()) {
+                holder.timeline.sendReply(content, replyToEventId)
+            } else {
+                holder.timeline.send(content)
+            }
+            Unit
+        }
+    }
+
+    override suspend fun editMessage(
+        roomId: String,
+        eventId: String,
+        newPlainText: String,
+        newFormattedHtml: String?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(newPlainText.isNotBlank()) { "Edited message text cannot be blank" }
+            val content = buildTextMessageContent(newPlainText, newFormattedHtml)
+            val holder = roomTimelines[roomId]
+            if (holder != null) {
+                holder.timeline.edit(
+                    eventOrTransactionId = toEventOrTransactionId(eventId),
+                    newContent = EditedContent.RoomMessage(content),
+                )
+            } else {
+                val room = requireRoom(roomId)
+                room.edit(eventId, content)
+            }
+        }
+    }
+
+    override suspend fun redactMessage(
+        roomId: String,
+        eventId: String,
+        reason: String?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val holder = roomTimelines[roomId]
+            if (holder != null) {
+                holder.timeline.redactEvent(toEventOrTransactionId(eventId), reason)
+            } else {
+                val room = requireRoom(roomId)
+                room.redact(eventId, reason)
+            }
+        }
+    }
+
+    override suspend fun toggleReaction(
+        roomId: String,
+        eventId: String,
+        emoji: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(emoji.isNotBlank()) { "Reaction emoji cannot be blank" }
+            val holder = getOrCreateTimelineHolder(roomId)
+            holder.timeline.toggleReaction(toEventOrTransactionId(eventId), emoji)
+            Unit
+        }
+    }
+
+    override suspend fun sendAttachment(
+        roomId: String,
+        request: AttachmentUploadRequest,
+        replyToEventId: String?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val holder = getOrCreateTimelineHolder(roomId)
+            val stagedDir = File(uploadTempDir, UUID.randomUUID().toString()).apply { mkdirs() }
+            val safeFileName = sanitizeFileName(request.fileName.ifBlank { "attachment" })
+            val tempFile = File(stagedDir, safeFileName)
+            try {
+                copyUriOrFileToTemp(request.uriString, tempFile)
+                val actualSize = tempFile.length().takeIf { it > 0L } ?: request.sizeBytes
+
+                // Auto-detect image bounds when missing
+                var width = request.width
+                var height = request.height
+                if (request.attachmentType == AttachmentType.IMAGE && (width == null || height == null)) {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(tempFile.absolutePath, opts)
+                    if (opts.outWidth > 0 && opts.outHeight > 0) {
+                        width = opts.outWidth
+                        height = opts.outHeight
+                    }
+                }
+
+                val caption = request.caption?.takeIf { it.isNotBlank() }
+                val formattedCaption = caption?.let { text ->
+                    MatrixFormatUtils.markdownToMatrixHtmlIfFormatted(text)?.let { html ->
+                        FormattedBody(MessageFormat.Html, html)
+                    }
+                }
+
+                val uploadParams = UploadParameters(
+                    source = UploadSource.File(tempFile.absolutePath),
+                    caption = caption,
+                    formattedCaption = formattedCaption,
+                    mentions = null,
+                    inReplyTo = replyToEventId?.takeIf { it.isNotBlank() },
+                    extraContentJson = null,
+                )
+
+                val kind: AttachmentKind = when (request.attachmentType) {
+                    AttachmentType.IMAGE -> AttachmentKind.Image(
+                        imageInfo = ImageInfo(
+                            height = height?.toULong(),
+                            width = width?.toULong(),
+                            mimetype = request.mimeType,
+                            size = actualSize.takeIf { it > 0L }?.toULong(),
+                            thumbnailInfo = null,
+                            thumbnailSource = null,
+                            blurhash = null,
+                            isAnimated = request.mimeType.equals("image/gif", ignoreCase = true) ||
+                                request.mimeType.equals("image/webp", ignoreCase = true),
+                        ),
+                        thumbnailSource = null,
+                    )
+
+                    AttachmentType.VIDEO -> AttachmentKind.Video(
+                        videoInfo = VideoInfo(
+                            duration = request.durationMs?.takeIf { it > 0L }?.let { Duration.ofMillis(it) },
+                            height = height?.toULong(),
+                            width = width?.toULong(),
+                            mimetype = request.mimeType,
+                            size = actualSize.takeIf { it > 0L }?.toULong(),
+                            thumbnailInfo = null,
+                            thumbnailSource = null,
+                            blurhash = null,
+                            circle = false,
+                        ),
+                        thumbnailSource = null,
+                    )
+
+                    AttachmentType.AUDIO -> AttachmentKind.Audio(
+                        audioInfo = AudioInfo(
+                            duration = request.durationMs?.takeIf { it > 0L }?.let { Duration.ofMillis(it) },
+                            size = actualSize.takeIf { it > 0L }?.toULong(),
+                            mimetype = request.mimeType,
+                        ),
+                    )
+
+                    AttachmentType.VOICE -> AttachmentKind.Voice(
+                        audioInfo = AudioInfo(
+                            duration = request.durationMs?.takeIf { it > 0L }?.let { Duration.ofMillis(it) },
+                            size = actualSize.takeIf { it > 0L }?.toULong(),
+                            mimetype = request.mimeType,
+                        ),
+                        waveform = emptyList(),
+                    )
+
+                    AttachmentType.FILE -> AttachmentKind.File(
+                        fileInfo = FileInfo(
+                            mimetype = request.mimeType,
+                            size = actualSize.takeIf { it > 0L }?.toULong(),
+                            thumbnailInfo = null,
+                            thumbnailSource = null,
+                        ),
+                    )
+                }
+
+                val joinHandle = holder.timeline.sendAttachment(uploadParams, kind)
+                joinHandle.join()
+            } finally {
+                stagedDir.deleteRecursively()
+            }
+        }
+    }
+
+    override suspend fun sendSticker(
+        roomId: String,
+        sticker: StickerItem,
+        replyToEventId: String?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val room = requireRoom(roomId)
+
+            val resolvedMxcUrl = sticker.mxcUrl?.takeIf { it.startsWith("mxc://") } ?: run {
+                val bytes = readStickerBytesForUpload(sticker)
+                    ?: throw IllegalStateException("Sticker has no mxcUrl, local cache file, or downloadable remoteUrl")
+                uploadMediaBytes(
+                    bytes = bytes,
+                    fileName = "${sticker.id.ifBlank { "sticker" }}.webp",
+                    mimeType = sticker.mimeType.ifBlank { "image/webp" },
+                ).getOrThrow()
+            }
+
+            val readySticker = sticker.copy(mxcUrl = resolvedMxcUrl)
+            val contentJson = StickerEventCodec.encodeStickerEventJson(
+                sticker = readySticker,
+                replyToEventId = replyToEventId,
+            )
+            room.sendRaw(StickerEventCodec.EVENT_TYPE_STICKER, contentJson, null)
+            Unit
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Media & Account Data
+    // -------------------------------------------------------------------------
+
+    override suspend fun uploadMediaBytes(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            require(bytes.isNotEmpty()) { "Cannot upload empty media bytes" }
+            client.uploadMedia(mimeType.ifBlank { "application/octet-stream" }, bytes, null)
+        }
+    }
+
+    override fun downloadMedia(
+        mxcUrl: String,
+        suggestedFileName: String,
+        mimeType: String?,
+    ): Flow<DownloadProgress> = flow {
+        emit(DownloadProgress.Downloading(0f))
+        val targetFile = buildMediaCacheFile(mxcUrl, suggestedFileName)
+        if (targetFile.exists() && targetFile.length() > 0L) {
+            emit(DownloadProgress.Downloaded(targetFile.absolutePath, mimeType))
+            return@flow
+        }
+
+        // 0. Prefer Matrix Rust SDK getMediaContent(MediaSource) when available:
+        //    transparently handles authenticated media AND decrypts E2EE attachments.
+        val activeClient = matrixClient
+        val mediaSource = mediaSourcesByMxc[mxcUrl]
+        if (activeClient != null && mediaSource != null) {
+            val sdkResult = runCatching {
+                emit(DownloadProgress.Downloading(0.25f))
+                val bytes = activeClient.getMediaContent(mediaSource, null)
+                val partFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.part")
+                try {
+                    partFile.writeBytes(bytes)
+                    if (!partFile.renameTo(targetFile)) {
+                        partFile.copyTo(targetFile, overwrite = true)
+                        partFile.delete()
+                    }
+                } catch (t: Throwable) {
+                    partFile.delete()
+                    throw t
+                }
+                emit(DownloadProgress.Downloading(1f))
+                targetFile.absolutePath
+            }
+            if (sdkResult.isSuccess) {
+                emit(DownloadProgress.Downloaded(targetFile.absolutePath, mimeType))
+                return@flow
+            }
+        }
+
+        val homeserver = currentHomeserverUrl ?: matrixClient?.homeserver()
+        val accessToken = currentAccessTokenValue
+
+        // 1. Try authenticated Matrix media endpoint (_matrix/client/v1/media/download/...)
+        //    with automatic fallback to legacy endpoint (_matrix/media/v3/download/...).
+        val authUrl = MatrixFormatUtils.resolveMxcUrl(
+            homeserverUrl = homeserver,
+            mxcUrl = mxcUrl,
+            useAuthenticatedEndpoint = true,
+        )
+        val legacyUrl = MatrixFormatUtils.resolveMxcUrl(
+            homeserverUrl = homeserver,
+            mxcUrl = mxcUrl,
+            useAuthenticatedEndpoint = false,
+        )
+
+        val candidateUrls = listOfNotNull(authUrl, legacyUrl).distinct()
+        var lastError: String? = null
+
+        for (url in candidateUrls) {
+            val downloaded = runCatching {
+                downloadUrlToFile(
+                    url = url,
+                    accessToken = accessToken,
+                    targetFile = targetFile,
+                    onProgress = { progress -> emit(DownloadProgress.Downloading(progress)) },
+                )
+            }
+            if (downloaded.isSuccess && downloaded.getOrNull() != null) {
+                val detectedMime = downloaded.getOrNull()?.takeIf { it.isNotBlank() } ?: mimeType
+                emit(DownloadProgress.Downloaded(targetFile.absolutePath, detectedMime))
+                return@flow
+            } else {
+                lastError = downloaded.exceptionOrNull()?.message
+            }
+        }
+
+        // 2. Fallback to Matrix Rust SDK media content fetch (handles encrypted / SDK-cached media)
+        val client = matrixClient
+        if (client != null && mxcUrl.startsWith("mxc://")) {
+            val sdkResult = runCatching {
+                val source = MediaSource.fromUrl(mxcUrl)
+                val bytes = client.getMediaContent(
+                    source,
+                    object : ProgressWatcher {
+                        override fun transmissionProgress(progress: TransmissionProgress) {
+                            // Progress callback from FFI thread
+                        }
+                    },
+                )
+                val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
+                partFile.writeBytes(bytes)
+                if (!partFile.renameTo(targetFile)) {
+                    targetFile.writeBytes(bytes)
+                    partFile.delete()
+                }
+            }
+            if (sdkResult.isSuccess && targetFile.exists() && targetFile.length() > 0L) {
+                emit(DownloadProgress.Downloaded(targetFile.absolutePath, mimeType))
+                return@flow
+            } else {
+                lastError = sdkResult.exceptionOrNull()?.message ?: lastError
+            }
+        }
+
+        emit(DownloadProgress.Failed(lastError ?: "Failed to download media"))
+    }.flowOn(Dispatchers.IO)
+
+    override fun resolveMxcUrl(
+        mxcUrl: String?,
+        width: Int?,
+        height: Int?,
+    ): String? {
+        return MatrixFormatUtils.resolveMxcUrl(
+            homeserverUrl = currentHomeserverUrl ?: matrixClient?.homeserver(),
+            mxcUrl = mxcUrl,
+            width = width,
+            height = height,
+            useAuthenticatedEndpoint = true,
+        )
+    }
+
+    override suspend fun getAccountData(eventType: String): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            client.accountData(eventType)
+        }
+    }
+
+    override suspend fun setAccountData(eventType: String, jsonContent: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = requireClient()
+            client.setAccountData(eventType, jsonContent)
+        }
+    }
+
+    override suspend fun getRoomImagePacks(roomId: String): Result<List<StickerPack>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val room = requireRoom(roomId)
+            val hs = currentHomeserverUrl ?: matrixClient?.homeserver()
+            val packsByKey = LinkedHashMap<String, StickerPack>()
+
+            // 1. Native MSC2545 / im.ponies.room_emotes image packs from Matrix Rust SDK
+            runCatching { room.roomImagePacks() }.getOrNull().orEmpty().forEach { sdkPack ->
+                val mapped = TimelineMapper.mapImagePack(sdkPack, hs)
+                if (mapped != null) {
+                    packsByKey[mapped.shortName] = mapped
+                }
+            }
+
+            // 2. Also inspect raw `m.room.image_pack` state events if any were missed
+            runCatching { room.stateEvents(StateEventType.RoomImagePack) }.getOrNull().orEmpty()
+                .forEach { stateEvent ->
+                    val parsed = StickerEventCodec.parseRoomImagePackStateEvent(
+                        stateKey = stateEvent.stateKey,
+                        contentJson = stateEvent.contentJson,
+                        homeserverUrl = hs,
+                    )
+                    if (parsed != null && !packsByKey.containsKey(parsed.shortName)) {
+                        packsByKey[parsed.shortName] = parsed
+                    }
+                }
+
+            packsByKey.values.toList()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal Helpers
+    // -------------------------------------------------------------------------
+
+    private suspend fun buildClient(homeserverUrl: String): Client {
+        org.matrix.rustsdk.Android.ensureInitialized(appContext)
+        val systemProxy = resolveSystemHttpProxy(homeserverUrl)
+        val builder = ClientBuilder()
+            .homeserverUrl(homeserverUrl)
+            .sessionPaths(
+                dataPath = sessionStorage.dataDir.absolutePath,
+                cachePath = sessionStorage.cacheDir.absolutePath,
+            )
+            .slidingSyncVersionBuilder(SlidingSyncVersionBuilder.DISCOVER)
+            .autoEnableBackups(true)
+            .autoEnableCrossSigning(true)
+            .backupDownloadStrategy(BackupDownloadStrategy.AFTER_DECRYPTION_FAILURE)
+            .decryptionSettings(DecryptionSettings(TrustRequirement.UNTRUSTED))
+            .enableAutomaticBackPagination(true)
+        if (systemProxy != null) {
+            builder.httpSettings(
+                org.matrix.rustcomponents.sdk.HttpSettings(
+                    proxy = systemProxy,
+                ),
+            )
+        }
+        return builder.build()
+    }
+
+    private fun resolveSystemHttpProxy(targetUrl: String): String? {
+        return runCatching {
+            val uri = java.net.URI(targetUrl)
+            val proxies = java.net.ProxySelector.getDefault()?.select(uri).orEmpty()
+            val proxy = proxies.firstOrNull { it.type() != java.net.Proxy.Type.DIRECT }
+            val addr = proxy?.address() as? java.net.InetSocketAddress ?: return@runCatching null
+            val scheme = if (proxy.type() == java.net.Proxy.Type.SOCKS) "socks5" else "http"
+            "$scheme://${addr.hostString}:${addr.port}"
+        }.getOrNull()
+    }
+
+    private fun attachClientLocked(client: Client) {
+        matrixClient = client
+        currentHomeserverUrl = client.homeserver()
+        currentUserId = runCatching { client.userId() }.getOrNull()
+        currentAccessTokenValue = runCatching { client.session().accessToken }.getOrNull()
+    }
+
+    private suspend fun disposeCurrentClientLocked(clearStorage: Boolean) {
+        refreshRoomsJob?.cancel()
+        refreshRoomsJob = null
+
+        val handles = synchronized(activeTaskHandles) {
+            activeTaskHandles.toList().also { activeTaskHandles.clear() }
+        }
+        handles.forEach { runCatching { it.cancel(); it.destroy() } }
+
+        roomTimelines.keys.toList().forEach { closeRoomTimeline(it) }
+        roomListMutex.withLock { liveRoomEntries.clear() }
+
+        runCatching { syncService?.stop() }
+        runCatching { roomListController?.destroy() }
+        runCatching { allRoomsList?.destroy() }
+        runCatching { roomListService?.destroy() }
+        runCatching { syncService?.destroy() }
+        runCatching { verificationController?.destroy() }
+        runCatching { matrixClient?.destroy() }
+
+        roomListController = null
+        allRoomsList = null
+        roomListService = null
+        syncService = null
+        verificationController = null
+        matrixClient = null
+        currentHomeserverUrl = null
+        currentUserId = null
+        currentAccessTokenValue = null
+        savedMessagesRoomId = null
+        pendingIncomingVerification = null
+        currentFlowId = ""
+        localDrafts.clear()
+
+        if (clearStorage) {
+            sessionStorage.clearAll()
+        }
+    }
+
+    private suspend fun startSlidingSync(client: Client, homeserver: String): Boolean {
+        return runCatching {
+            val service = client.syncService().finish()
+            syncService = service
+
+            val stateHandle = service.state(object : SyncServiceStateObserver {
+                override fun onUpdate(state: SyncServiceState) {
+                    if (state == SyncServiceState.RUNNING) {
+                        scheduleRoomRefresh()
+                    }
+                }
+            })
+            registerTaskHandle(stateHandle)
+
+            val rlService = service.roomListService()
+            roomListService = rlService
+
+            val rlStateHandle = rlService.state(object : RoomListServiceStateListener {
+                override fun onUpdate(state: RoomListServiceState) {
+                    if (state == RoomListServiceState.RUNNING) {
+                        scheduleRoomRefresh()
+                    }
+                }
+            })
+            registerTaskHandle(rlStateHandle)
+
+            val allRooms = rlService.allRooms()
+            allRoomsList = allRooms
+
+            val loadingResult = allRooms.loadingState(object : RoomListLoadingStateListener {
+                override fun onUpdate(state: RoomListLoadingState) {
+                    if (state is RoomListLoadingState.Loaded) {
+                        val currentAuth = _authState.value
+                        if (currentAuth is AuthSessionState.SyncingInitial) {
+                            _authState.value = currentAuth.copy(
+                                progress = 0.75f,
+                                stage = InitialSyncStage.SYNCING_ROOMS,
+                                syncedRooms = state.maximumNumberOfRooms?.toInt() ?: _rooms.value.size,
+                                homeserver = homeserver,
+                            )
+                        }
+                        scheduleRoomRefresh()
+                    }
+                }
+            })
+            registerTaskHandle(loadingResult.stateStream)
+
+            val entriesResult = allRooms.entriesWithDynamicAdapters(
+                pageSize = 200u,
+                listener = object : RoomListEntriesListener {
+                    override fun onUpdate(roomEntriesUpdate: List<RoomListEntriesUpdate>) {
+                        scope.launch {
+                            applyRoomListUpdates(roomEntriesUpdate)
+                        }
+                    }
+                },
+            )
+            val controller = entriesResult.controller()
+            roomListController = controller
+            controller.setFilter(
+                RoomListEntriesDynamicFilterKind.All(
+                    listOf(
+                        RoomListEntriesDynamicFilterKind.NonLeft,
+                        RoomListEntriesDynamicFilterKind.NonSpace,
+                    ),
+                ),
+            )
+            registerTaskHandle(entriesResult.entriesStream())
+
+            service.start()
+
+            // Wait briefly for initial room entries to arrive
+            withTimeoutOrNull(5_000L) {
+                while (liveRoomEntries.isEmpty() && client.rooms().isEmpty()) {
+                    delay(150L)
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private suspend fun startLegacySyncV2(client: Client, homeserver: String) {
+        runCatching {
+            client.syncOnceV2(SyncSettingsV2(timeoutMs = 15_000uL, fullState = true))
+        }
+        val handle = client.syncV2(
+            SyncSettingsV2(timeoutMs = 30_000uL, fullState = false),
+            object : SyncListenerV2 {
+                override fun onUpdate(response: SyncResponseV2) {
+                    val currentAuth = _authState.value
+                    if (currentAuth is AuthSessionState.SyncingInitial) {
+                        _authState.value = currentAuth.copy(
+                            progress = 0.75f,
+                            stage = InitialSyncStage.SYNCING_ROOMS,
+                            syncedRooms = client.rooms().size,
+                            homeserver = homeserver,
+                        )
+                    }
+                    scheduleRoomRefresh()
+                }
+            },
+        )
+        registerTaskHandle(handle)
+    }
+
+    private suspend fun applyRoomListUpdates(updates: List<RoomListEntriesUpdate>) {
+        roomListMutex.withLock {
+            for (update in updates) {
+                when (update) {
+                    is RoomListEntriesUpdate.Reset -> {
+                        liveRoomEntries.clear()
+                        liveRoomEntries.addAll(update.values)
+                    }
+
+                    is RoomListEntriesUpdate.Append -> {
+                        liveRoomEntries.addAll(update.values)
+                    }
+
+                    is RoomListEntriesUpdate.Clear -> {
+                        liveRoomEntries.clear()
+                    }
+
+                    is RoomListEntriesUpdate.PushFront -> {
+                        liveRoomEntries.add(0, update.value)
+                    }
+
+                    is RoomListEntriesUpdate.PushBack -> {
+                        liveRoomEntries.add(update.value)
+                    }
+
+                    is RoomListEntriesUpdate.PopFront -> {
+                        if (liveRoomEntries.isNotEmpty()) liveRoomEntries.removeAt(0)
+                    }
+
+                    is RoomListEntriesUpdate.PopBack -> {
+                        if (liveRoomEntries.isNotEmpty()) liveRoomEntries.removeAt(liveRoomEntries.lastIndex)
+                    }
+
+                    is RoomListEntriesUpdate.Insert -> {
+                        val idx = update.index.toInt().coerceIn(0, liveRoomEntries.size)
+                        liveRoomEntries.add(idx, update.value)
+                    }
+
+                    is RoomListEntriesUpdate.Set -> {
+                        val idx = update.index.toInt()
+                        if (idx in liveRoomEntries.indices) {
+                            liveRoomEntries[idx] = update.value
+                        }
+                    }
+
+                    is RoomListEntriesUpdate.Remove -> {
+                        val idx = update.index.toInt()
+                        if (idx in liveRoomEntries.indices) {
+                            liveRoomEntries.removeAt(idx)
+                        }
+                    }
+
+                    is RoomListEntriesUpdate.Truncate -> {
+                        val len = update.length.toInt().coerceIn(0, liveRoomEntries.size)
+                        while (liveRoomEntries.size > len) {
+                            liveRoomEntries.removeAt(liveRoomEntries.lastIndex)
+                        }
+                    }
+                }
+            }
+        }
+        scheduleRoomRefresh()
+    }
+
+    private fun scheduleRoomRefresh() {
+        refreshRoomsJob?.cancel()
+        refreshRoomsJob = scope.launch {
+            delay(80L)
+            refreshRoomSummaries()
+        }
+    }
+
+    private suspend fun refreshRoomSummaries() {
+        val client = matrixClient ?: return
+        val ownId = currentUserId ?: runCatching { client.userId() }.getOrNull().orEmpty()
+        val hs = currentHomeserverUrl ?: client.homeserver()
+
+        val roomSnapshot: List<Room> = roomListMutex.withLock {
+            if (liveRoomEntries.isNotEmpty()) {
+                liveRoomEntries.toList()
+            } else {
+                runCatching { client.rooms() }.getOrDefault(emptyList())
+            }
+        }
+
+        val summaries = ArrayList<RoomSummary>(roomSnapshot.size)
+        val seenIds = HashSet<String>(roomSnapshot.size)
+
+        for (room in roomSnapshot) {
+            val roomId = runCatching { room.id() }.getOrNull() ?: continue
+            if (!seenIds.add(roomId)) continue
+            if (runCatching { room.isSpace() }.getOrDefault(false)) continue
+            val membership = runCatching { room.membership() }.getOrNull()
+            if (membership == Membership.LEFT || membership == Membership.BANNED) continue
+
+            val info = runCatching { room.roomInfo() }.getOrNull() ?: continue
+            val latestEvent = runCatching { room.latestEvent() }.getOrNull()
+            val draft = localDrafts[roomId]
+                ?: runCatching { room.loadComposerDraft(null)?.plainText }.getOrNull()
+
+            val isSaved = savedMessagesRoomId == roomId || (
+                info.joinedMembersCount.toInt() == 1 &&
+                    (info.rawName.equals("Saved Messages", ignoreCase = true) || info.rawName == "收藏夹")
+                )
+            if (isSaved && savedMessagesRoomId == null) {
+                savedMessagesRoomId = roomId
+            }
+
+            summaries.add(
+                TimelineMapper.mapRoomSummary(
+                    roomInfo = info,
+                    latestEvent = latestEvent,
+                    draftText = draft,
+                    ownUserId = ownId,
+                    homeserverUrl = hs,
+                    isSavedMessages = isSaved,
+                ),
+            )
+        }
+
+        // Pinned first, then latest message timestamp descending, then name ascending
+        val sorted = summaries.sortedWith(
+            compareByDescending<RoomSummary> { it.isPinned }
+                .thenByDescending { it.lastMessageTimestamp }
+                .thenBy { it.name.lowercase() },
+        )
+        _rooms.value = sorted
+    }
+
+    private suspend fun setupEncryptionAndVerification(client: Client) {
+        val encryption = client.encryption()
+
+        val verifyHandle = encryption.verificationStateListener(object : VerificationStateListener {
+            override fun onUpdate(status: SdkVerificationState) {
+                scope.launch {
+                    updateAuthSessionSecurity(
+                        isVerified = status == SdkVerificationState.VERIFIED,
+                        recoveryState = mapRecoveryState(encryption.recoveryState()),
+                    )
+                }
+            }
+        })
+        registerTaskHandle(verifyHandle)
+
+        val recoveryHandle = encryption.recoveryStateListener(object : RecoveryStateListener {
+            override fun onUpdate(status: SdkRecoveryState) {
+                scope.launch {
+                    updateAuthSessionSecurity(
+                        isVerified = encryption.verificationState() == SdkVerificationState.VERIFIED,
+                        recoveryState = mapRecoveryState(status),
+                    )
+                }
+            }
+        })
+        registerTaskHandle(recoveryHandle)
+
+        runCatching { ensureVerificationController(client) }
+    }
+
+    private suspend fun ensureVerificationController(client: Client): SessionVerificationController {
+        verificationController?.let { return it }
+        val controller = client.getSessionVerificationController()
+        controller.setDelegate(object : SessionVerificationControllerDelegate {
+            override fun didReceiveVerificationRequest(details: SessionVerificationRequestDetails) {
+                pendingIncomingVerification = details
+                currentFlowId = details.flowId
+                _verificationState.value = VerificationState.Requested(
+                    flowId = details.flowId,
+                    otherUserId = details.senderProfile.userId,
+                    otherDeviceId = details.deviceId,
+                    isIncoming = true,
+                )
+            }
+
+            override fun didAcceptVerificationRequest() {
+                _verificationState.value = VerificationState.Ready(
+                    flowId = currentFlowId.ifBlank { "active" },
+                )
+            }
+
+            override fun didStartSasVerification() {
+                if (_verificationState.value !is VerificationState.ShowingSas) {
+                    _verificationState.value = VerificationState.Ready(
+                        flowId = currentFlowId.ifBlank { "active" },
+                    )
+                }
+            }
+
+            override fun didReceiveVerificationData(data: SessionVerificationData) {
+                val activeFlow = currentFlowId.ifBlank { "active" }
+                when (data) {
+                    is SessionVerificationData.Emojis -> {
+                        val emojis = data.emojis.map { emoji ->
+                            SasEmoji(
+                                symbol = emoji.symbol(),
+                                description = emoji.description(),
+                            )
+                        }
+                        _verificationState.value = VerificationState.ShowingSas(
+                            flowId = activeFlow,
+                            emojis = emojis,
+                        )
+                    }
+
+                    is SessionVerificationData.Decimals -> {
+                        _verificationState.value = VerificationState.ShowingSas(
+                            flowId = activeFlow,
+                            emojis = emptyList(),
+                            decimals = data.values.map { it.toInt() },
+                        )
+                    }
+                }
+            }
+
+            override fun didFail() {
+                _verificationState.value = VerificationState.Failed("Verification failed")
+            }
+
+            override fun didCancel() {
+                val cancelInfo = runCatching {
+                    controller.sasCancelInfo() ?: controller.requestCancelInfo()
+                }.getOrNull()
+                val reason = cancelInfo?.reason?.takeIf { it.isNotBlank() } ?: "Verification cancelled"
+                _verificationState.value = VerificationState.Cancelled(reason)
+            }
+
+            override fun didFinish() {
+                pendingIncomingVerification = null
+                _verificationState.value = VerificationState.Completed
+                scope.launch {
+                    runCatching { refreshSecurityStatusInternal(client) }
+                }
+            }
+        })
+        verificationController = controller
+        return controller
+    }
+
+    private suspend fun refreshSecurityStatusInternal(client: Client) {
+        val encryption = client.encryption()
+        val isVerified = encryption.verificationState() == SdkVerificationState.VERIFIED
+        val recoveryState = mapRecoveryState(encryption.recoveryState())
+        updateAuthSessionSecurity(isVerified = isVerified, recoveryState = recoveryState)
+    }
+
+    private fun updateAuthSessionSecurity(
+        isVerified: Boolean,
+        recoveryState: RecoveryState,
+    ) {
+        val current = _authState.value
+        if (current is AuthSessionState.Ready) {
+            _authState.value = AuthSessionState.Ready(
+                current.session.copy(
+                    isVerified = isVerified,
+                    recoveryState = recoveryState,
+                ),
+            )
+        }
+    }
+
+    private suspend fun buildUserSession(client: Client): UserSession {
+        val userId = client.userId()
+        val deviceId = client.deviceId()
+        val homeserverUrl = client.homeserver()
+        val displayName = runCatching { client.displayName() }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: userId.removePrefix("@").substringBefore(':')
+        val avatarMxc = runCatching { client.cachedAvatarUrl() ?: client.avatarUrl() }.getOrNull()
+        val encryption = client.encryption()
+        val isVerified = runCatching {
+            encryption.verificationState() == SdkVerificationState.VERIFIED
+        }.getOrDefault(false)
+        val recoveryState = runCatching {
+            mapRecoveryState(encryption.recoveryState())
+        }.getOrDefault(RecoveryState.UNKNOWN)
+
+        return UserSession(
+            userId = userId,
+            displayName = displayName,
+            avatarMxcUrl = avatarMxc,
+            resolvedAvatarUrl = MatrixFormatUtils.resolveMxcUrl(homeserverUrl, avatarMxc, 128, 128),
+            homeserverUrl = homeserverUrl,
+            deviceId = deviceId,
+            isVerified = isVerified,
+            recoveryState = recoveryState,
+        )
+    }
+
+    private fun mapRecoveryState(state: SdkRecoveryState): RecoveryState {
+        return when (state) {
+            SdkRecoveryState.UNKNOWN -> RecoveryState.UNKNOWN
+            SdkRecoveryState.ENABLED -> RecoveryState.ENABLED
+            SdkRecoveryState.DISABLED -> RecoveryState.DISABLED
+            SdkRecoveryState.INCOMPLETE -> RecoveryState.INCOMPLETE
+        }
+    }
+
+    private suspend fun getOrCreateTimelineHolder(roomId: String): RoomTimelineHolder {
+        roomTimelines[roomId]?.let { return it }
+        return timelineMapMutex.withLock {
+            roomTimelines[roomId]?.let { return@withLock it }
+            val room = requireRoom(roomId)
+            val timeline = room.timeline()
+            val ownId = currentUserId ?: runCatching { requireClient().userId() }.getOrDefault("")
+            val hs = currentHomeserverUrl ?: runCatching { requireClient().homeserver() }.getOrNull()
+
+            val holder = RoomTimelineHolder(
+                roomId = roomId,
+                timeline = timeline,
+                ownUserId = ownId,
+                homeserverUrl = hs,
+                onMediaSourceDiscovered = { mxc, source -> mediaSourcesByMxc[mxc] = source },
+                onReplyDetailsMissing = { eventId ->
+                    scope.launch {
+                        runCatching { timeline.fetchDetailsForEvent(eventId) }
+                    }
+                },
+            )
+            val handle = timeline.addListener(holder.listener)
+            holder.listenerHandle = handle
+            roomTimelines[roomId] = holder
+
+            // Proactively fetch room members so group chat sender names & avatars load immediately
+            scope.launch {
+                runCatching { timeline.fetchMembers() }
+                runCatching {
+                    val membersIter = room.members()
+                    val collected = mutableListOf<RoomMember>()
+                    try {
+                        while (true) {
+                            val chunk = membersIter.nextChunk(200u) ?: break
+                            if (chunk.isEmpty()) break
+                            collected.addAll(chunk)
+                        }
+                    } finally {
+                        runCatching { membersIter.destroy() }
+                    }
+                    if (collected.isNotEmpty()) {
+                        holder.updateMembers(collected)
+                    }
+                }
+            }
+            holder
+        }
+    }
+
+    private fun closeRoomTimeline(roomId: String) {
+        val holder = roomTimelines.remove(roomId) ?: return
+        holder.close()
+    }
+
+    private fun requireClient(): Client {
+        return matrixClient ?: throw IllegalStateException("Matrix client is not logged in")
+    }
+
+    private fun requireRoom(roomId: String): Room {
+        val client = requireClient()
+        return runCatching { roomListService?.room(roomId) }.getOrNull()
+            ?: runCatching { client.getRoom(roomId) }.getOrNull()
+            ?: throw IllegalArgumentException("Room not found: $roomId")
+    }
+
+    private fun buildTextMessageContent(
+        plainText: String,
+        formattedHtml: String?,
+    ): RoomMessageEventContentWithoutRelation {
+        val html = formattedHtml?.takeIf { it.isNotBlank() }
+            ?: MatrixFormatUtils.markdownToMatrixHtmlIfFormatted(plainText)
+        return if (html != null) {
+            messageEventContentFromHtml(body = plainText, htmlBody = html)
+        } else {
+            messageEventContentNew(
+                MessageType.Text(
+                    TextMessageContent(body = plainText, formatted = null),
+                ),
+            )
+        }
+    }
+
+    private fun toEventOrTransactionId(id: String): EventOrTransactionId {
+        return if (id.startsWith("$")) {
+            EventOrTransactionId.EventId(id)
+        } else {
+            EventOrTransactionId.TransactionId(id)
+        }
+    }
+
+    private fun copyUriOrFileToTemp(uriString: String, targetFile: File) {
+        val uri = Uri.parse(uriString)
+        val inputStream = when {
+            uri.scheme.equals("content", ignoreCase = true) -> {
+                appContext.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Unable to open SAF URI: $uriString")
+            }
+
+            uri.scheme.equals("file", ignoreCase = true) -> {
+                val path = uri.path ?: throw IllegalStateException("Invalid file URI: $uriString")
+                File(path).inputStream()
+            }
+
+            else -> {
+                val plainFile = File(uriString)
+                if (plainFile.exists()) {
+                    plainFile.inputStream()
+                } else {
+                    appContext.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Unable to read attachment source: $uriString")
+                }
+            }
+        }
+        inputStream.use { input ->
+            FileOutputStream(targetFile).use { output ->
+                input.copyTo(output, bufferSize = 16 * 1024)
+            }
+        }
+    }
+
+    private fun readStickerBytesForUpload(sticker: StickerItem): ByteArray? {
+        sticker.localCachePath?.let { path ->
+            val file = File(path)
+            if (file.exists() && file.length() > 0L) {
+                return file.readBytes()
+            }
+        }
+        val remoteUrl = sticker.remoteUrl?.takeIf {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        } ?: return null
+
+        val request = Request.Builder().url(remoteUrl).get().build()
+        return okHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            response.body?.bytes()
+        }
+    }
+
+    private suspend fun downloadUrlToFile(
+        url: String,
+        accessToken: String?,
+        targetFile: File,
+        onProgress: suspend (Float) -> Unit,
+    ): String? {
+        val reqBuilder = Request.Builder().url(url).get()
+        if (!accessToken.isNullOrBlank()) {
+            reqBuilder.header("Authorization", "Bearer $accessToken")
+        }
+        okHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("HTTP ${response.code} downloading $url")
+            }
+            val body = response.body ?: throw IllegalStateException("Empty response body")
+            val contentLength = body.contentLength()
+            val detectedMime = response.header("Content-Type")?.substringBefore(';')?.trim()
+            val partFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.part")
+
+            try {
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        var bytesReadTotal = 0L
+                        var lastReported = 0f
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            bytesReadTotal += read
+                            if (contentLength > 0L) {
+                                val progress = (bytesReadTotal.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
+                                if (progress - lastReported >= 0.05f || progress >= 1f) {
+                                    lastReported = progress
+                                    onProgress(progress)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    partFile.delete()
+                }
+                return detectedMime ?: ""
+            } catch (t: Throwable) {
+                partFile.delete()
+                throw t
+            }
+        }
+    }
+
+    private fun buildMediaCacheFile(mxcUrl: String, suggestedFileName: String): File {
+        val hash = sha256Hex(mxcUrl).take(24)
+        val ext = suggestedFileName.substringAfterLast('.', "")
+            .filter { it.isLetterOrDigit() }
+            .take(10)
+        val fileName = if (ext.isNotEmpty()) "${hash}.$ext" else hash
+        return File(mediaCacheDir, fileName)
+    }
+
+    private fun sanitizeFileName(name: String): String {
+        return name.replace(Regex("[/\\\\:*?\"<>|]"), "_").trim().ifBlank { "file" }
+    }
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private suspend fun loadSavedMessagesRoomIdFromAccountData(client: Client): String? {
+        val raw = runCatching { client.accountData(ACCOUNT_DATA_SAVED_MESSAGES) }.getOrNull()
+            ?: return null
+        val parsedId = runCatching {
+            json.parseToJsonElement(raw).jsonObject["room_id"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        if (!parsedId.isNullOrBlank()) {
+            savedMessagesRoomId = parsedId
+        }
+        return parsedId
+    }
+
+    private suspend fun saveSavedMessagesRoomIdToAccountData(client: Client, roomId: String) {
+        val payload = buildJsonObject { put("room_id", roomId) }.toString()
+        runCatching { client.setAccountData(ACCOUNT_DATA_SAVED_MESSAGES, payload) }
+    }
+
+    private fun registerTaskHandle(handle: TaskHandle) {
+        synchronized(activeTaskHandles) {
+            activeTaskHandles.add(handle)
+        }
+    }
+
+    private class RoomTimelineHolder(
+        private val roomId: String,
+        val timeline: Timeline,
+        private val ownUserId: String,
+        private val homeserverUrl: String?,
+        private val onMediaSourceDiscovered: (String, MediaSource) -> Unit,
+        private val onReplyDetailsMissing: (String) -> Unit,
+    ) {
+        private val lock = Any()
+        private val rawItems = mutableListOf<TimelineItem>()
+        private val memberProfiles = HashMap<String, Pair<String?, String?>>()
+        private val requestedReplyDetails = ConcurrentHashMap.newKeySet<String>()
+        val messages = MutableStateFlow<List<TimelineMessage>>(emptyList())
+        var listenerHandle: TaskHandle? = null
+
+        private fun requestReplyDetailsOnce(eventId: String) {
+            if (requestedReplyDetails.add(eventId)) {
+                onReplyDetailsMissing(eventId)
+            }
+        }
+
+        fun updateMembers(members: List<RoomMember>) {
+            val mapped = synchronized(lock) {
+                var changed = false
+                for (member in members) {
+                    val profile = member.displayName?.takeIf { it.isNotBlank() } to
+                        member.avatarUrl?.takeIf { it.isNotBlank() }
+                    if (memberProfiles[member.userId] != profile) {
+                        memberProfiles[member.userId] = profile
+                        changed = true
+                    }
+                }
+                if (!changed || rawItems.isEmpty()) return
+                TimelineMapper.mapTimelineItems(
+                    roomId = roomId,
+                    items = rawItems,
+                    ownUserId = ownUserId,
+                    homeserverUrl = homeserverUrl,
+                    memberProfiles = HashMap(memberProfiles),
+                    onMediaSourceDiscovered = onMediaSourceDiscovered,
+                    onReplyDetailsMissing = ::requestReplyDetailsOnce,
+                )
+            }
+            messages.value = mapped
+        }
+
+        val listener = object : TimelineListener {
+            override fun onUpdate(diff: List<TimelineDiff>) {
+                val mapped = synchronized(lock) {
+                    for (change in diff) {
+                        when (change) {
+                            is TimelineDiff.Reset -> {
+                                rawItems.clear()
+                                rawItems.addAll(change.values)
+                            }
+
+                            is TimelineDiff.Append -> {
+                                rawItems.addAll(change.values)
+                            }
+
+                            is TimelineDiff.Clear -> {
+                                rawItems.clear()
+                            }
+
+                            is TimelineDiff.PushFront -> {
+                                rawItems.add(0, change.value)
+                            }
+
+                            is TimelineDiff.PushBack -> {
+                                rawItems.add(change.value)
+                            }
+
+                            is TimelineDiff.PopFront -> {
+                                if (rawItems.isNotEmpty()) rawItems.removeAt(0)
+                            }
+
+                            is TimelineDiff.PopBack -> {
+                                if (rawItems.isNotEmpty()) rawItems.removeAt(rawItems.lastIndex)
+                            }
+
+                            is TimelineDiff.Insert -> {
+                                val idx = change.index.toInt().coerceIn(0, rawItems.size)
+                                rawItems.add(idx, change.value)
+                            }
+
+                            is TimelineDiff.Set -> {
+                                val idx = change.index.toInt()
+                                if (idx in rawItems.indices) {
+                                    rawItems[idx] = change.value
+                                }
+                            }
+
+                            is TimelineDiff.Remove -> {
+                                val idx = change.index.toInt()
+                                if (idx in rawItems.indices) {
+                                    rawItems.removeAt(idx)
+                                }
+                            }
+
+                            is TimelineDiff.Truncate -> {
+                                val len = change.length.toInt().coerceIn(0, rawItems.size)
+                                while (rawItems.size > len) {
+                                    rawItems.removeAt(rawItems.lastIndex)
+                                }
+                            }
+                        }
+                    }
+                    TimelineMapper.mapTimelineItems(
+                        roomId = roomId,
+                        items = rawItems,
+                        ownUserId = ownUserId,
+                        homeserverUrl = homeserverUrl,
+                        memberProfiles = HashMap(memberProfiles),
+                        onMediaSourceDiscovered = onMediaSourceDiscovered,
+                        onReplyDetailsMissing = ::requestReplyDetailsOnce,
+                    )
+                }
+                messages.value = mapped
+            }
+        }
+
+        fun close() {
+            runCatching { listenerHandle?.cancel(); listenerHandle?.destroy() }
+            listenerHandle = null
+            runCatching { timeline.destroy() }
+        }
+    }
+
+    companion object {
+        const val ACCOUNT_DATA_SAVED_MESSAGES = "com.vectogram.saved_messages"
+    }
+}

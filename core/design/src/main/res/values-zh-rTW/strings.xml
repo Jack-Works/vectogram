@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Arkgram</string>
+    <string name="app_name">Vectogram</string>
 
     <!-- 登入與驗證 -->
-    <string name="auth_welcome_title">Arkgram</string>
+    <string name="auth_welcome_title">Vectogram</string>
     <string name="auth_welcome_subtitle">擁有經典 Telegram 互動體驗的標準 Matrix 用戶端</string>
     <string name="auth_homeserver_label">主伺服器（Homeserver）</string>
     <string name="auth_homeserver_hint">matrix.org</string>
@@ -62,7 +62,7 @@
     <string name="verify_done">完成</string>
 
     <!-- 主對話列表與側邊抽屜 -->
-    <string name="chats_title">Arkgram</string>
+    <string name="chats_title">Vectogram</string>
     <string name="chats_connecting">連線中…</string>
     <string name="chats_updating">更新中…</string>
     <string name="chats_search_hint">搜尋對話或 Matrix 使用者</string>
@@ -102,6 +102,9 @@
     <string name="settings_title">設定</string>
     <string name="settings_appearance">外觀與主題</string>
     <string name="settings_theme">主題模式</string>
+    <string name="settings_bubble_corner_radius">訊息氣泡圓角</string>
+    <string name="settings_bubble_preview_incoming">氣泡圓角可自由調整</string>
+    <string name="settings_bubble_preview_outgoing">即時預覽對話樣式</string>
     <string name="theme_white">白色</string>
     <string name="theme_dark_gray">深灰色</string>
     <string name="theme_pure_black">純黑色</string>
@@ -159,6 +162,7 @@
     <string name="attach_privacy_note">採用 Android 系統 SAF 選擇器與系統相機，不要求相簿與儲存權限。</string>
     <string name="attach_photo_label">圖片</string>
     <string name="attach_video_label">影片</string>
+    <string name="attach_video_silent_badge">無聲</string>
     <string name="attach_voice_label">語音訊息</string>
     <string name="attach_audio_label">音訊</string>
     <string name="attach_file_label">檔案</string>
@@ -181,6 +185,30 @@
     <string name="stickers_empty">尚未儲存貼圖包，點擊 + 從 Telegram 匯入，或在對話中點擊貼圖自動探索。</string>
     <string name="stickers_manage_title">貼圖包管理</string>
 
+    <!-- 群組與成員資料頁 -->
+    <string name="profile_room_title">群組資料</string>
+    <string name="profile_user_title">使用者資料</string>
+    <string name="profile_info_section">基本資訊</string>
+    <string name="profile_members_section">群組成員</string>
+    <string name="profile_members_search_hint">搜尋群組成員</string>
+    <string name="profile_topic_label">群組簡介</string>
+    <string name="profile_topic_empty">尚無簡介</string>
+    <string name="profile_room_alias">公開位址</string>
+    <string name="profile_room_id">房間 ID</string>
+    <string name="profile_user_id">Matrix ID</string>
+    <string name="profile_homeserver">所屬主伺服器</string>
+    <string name="profile_encryption_label">加密狀態</string>
+    <string name="profile_encryption_enabled">已啟用端對端加密</string>
+    <string name="profile_encryption_disabled">未加密</string>
+    <string name="profile_notifications">訊息通知</string>
+    <string name="profile_pinned">釘選對話</string>
+    <string name="profile_send_message">傳送訊息</string>
+    <string name="profile_verify_user">交叉驗證</string>
+    <string name="profile_role_owner">群主</string>
+    <string name="profile_role_admin">管理員</string>
+    <string name="profile_leave_group">離開群組</string>
+    <string name="profile_leave_confirm">確定要離開此群組嗎？離開後可能需要重新邀請才能加入。</string>
+
     <!-- 通用 -->
     <string name="common_cancel">取消</string>
     <string name="common_confirm">確認</string>
@@ -191,4 +219,7 @@
     <string name="common_back">返回</string>
     <string name="common_more">更多</string>
     <string name="common_search">搜尋</string>
+    <string name="settings_bridge_suffix">渲染橋接使用者後綴</string>
+    <string name="settings_bridge_suffix_desc">移除名稱末尾的 (Telegram)、(Discord)、(Twitter) 並在右側顯示對應圓形圖示</string>
+    <string name="chat_scroll_to_bottom">回到最底</string>
 </resources>
